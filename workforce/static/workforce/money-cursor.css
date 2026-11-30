@@ -1,0 +1,29 @@
+.money-cursor-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.money-cursor-sprite {
+  position: absolute;
+  display: block;
+  height: auto;
+  max-width: none;
+  user-select: none;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.money-cursor-toggle {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 81;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+}
+@media not (any-pointer: fine) {
+  .money-cursor-layer, .money-cursor-toggle { display: none; }
+}

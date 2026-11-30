@@ -1,0 +1,72 @@
+{% extends 'workforce/base.html' %}{% load hr static l10n %}
+{% block toolbar %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/overview.css' %}"><script src="{% static 'workforce/vendor/echarts-5.6.0.min.js' %}" defer></script><script src="{% static 'workforce/overview.js' %}" defer></script><script src="{% static 'workforce/overview-structure.js' %}" defer></script>{% endblock %}
+{% block content %}<div class="overview-page ov-dashboard">
+<div class="page-heading"><div><h1>经营概览</h1><form method="get" class="ov-month"><label class="sr-only" for="overview-month">经营月份</label><select id="overview-month" name="month" onchange="this.form.requestSubmit()">{% for p in periods %}<option value="{{ p }}" {% if p.pk == period.pk %}selected{% endif %}>{{ p }}</option>{% empty %}<option value="">尚未建立月份</option>{% endfor %}</select>{% if selected_org %}<input type="hidden" name="org" value="{{ selected_org }}">{% endif %}<noscript><button class="small secondary">切换月份</button></noscript></form></div>{% if can_salary %}<a class="button" href="{% url 'imports' %}{{ query }}&amp;kind=cost">导入实际成本</a>{% endif %}</div>
+{% if period %}
+<section class="ov-metrics" aria-label="关键指标">
+  <div class="ov-metric ov-metric-primary"><a href="{% url 'staffing_planning' %}{{ query }}">登记在岗 <span aria-hidden="true">↗</span></a><strong>{{ operations.staffing.people|compact }}<small>人</small></strong><p>已核定 {{ operations.staffing.approved|compact }} 人{% if operations.staffing.missing_approvals %} · {{ operations.staffing.missing_approvals }} 组待核定{% endif %}</p></div>
+  <div class="ov-metric"><a href="{% url 'budgets' %}{{ query }}">{{ period.month.year }} 年人员预算 <span aria-hidden="true">↗</span></a><strong {% if operations.annual_budget == None %}class="ov-pending"{% endif %}>{% if operations.annual_budget != None %}{{ operations.annual_budget|money }}<small>元</small>{% else %}未录入{% endif %}</strong><p>已保存 {{ operations.budget_groups }} / {{ operations.rows|length }} 组</p></div>
+  <div class="ov-metric"><span class="ov-metric-label">本月实际成本</span><strong {% if not summary.has_costs %}class="ov-pending"{% endif %}>{% if summary.has_costs %}{{ summary.cost|money }}<small>元</small>{% else %}待导入{% endif %}</strong><p>{% if operations.missing_costs %}{{ operations.missing_costs }} 组待补充 · {% endif %}<a href="{% url 'budgets' %}{{ query }}&amp;view=approved">查看预算执行</a></p></div>
+  <div class="ov-metric"><span class="ov-metric-label">本月实际收入</span><strong {% if summary.revenue == None %}class="ov-pending"{% endif %}>{% if summary.revenue != None %}{{ summary.revenue|money }}<small>元</small>{% else %}待补充{% endif %}</strong><p>{% if summary.known_revenue %}已录入 {{ summary.known_revenue|money }} 元{% elif user.is_staff %}<a href="{% url 'admin:workforce_output_changelist' %}">录入实际收入</a>{% else %}由业务收入台账录入{% endif %}</p></div>
+</section>
+
+{% include 'workforce/overview_summary.html' %}
+
+<div class="ov-chart-grid{% if not has_financial_trend %} ov-no-finance{% endif %}">
+  <section class="ov-panel ov-finance" aria-labelledby="finance-chart-title">
+    <div class="ov-panel-heading"><div><h2 id="finance-chart-title">成本与月度预算</h2>{% if has_financial_trend %}<p>近 {{ trend|length }} 个经营月</p>{% endif %}</div>{% if has_financial_trend %}<div class="ov-key"><span><i class="ov-key-actual"></i>实际</span><span><i class="ov-key-budget"></i>预算</span></div>{% endif %}</div>
+    {% if has_financial_trend %}
+      {{ financial_chart|json_script:'overview-financial-data' }}
+      <div id="overview-financial-chart"></div>
+      <details class="ov-chart-values"><summary>查看数值</summary><div class="table-wrap"><table><thead><tr><th>月份</th><th>实际 / 元</th><th>预算 / 元</th></tr></thead><tbody>{% for row in financial_chart %}<tr><th>{{ row.month }}</th><td>{% if row.cost != None %}{{ row.cost|money }}{% else %}待导入{% endif %}</td><td>{% if row.budget != None %}{{ row.budget|money }}{% else %}待补充{% endif %}</td></tr>{% endfor %}</tbody></table></div></details>
+    {% else %}<div class="ov-finance-empty"><p>暂无实际成本与月度预算</p>{% if can_salary %}<a href="{% url 'imports' %}{{ query }}&amp;kind=cost">导入成本</a>{% endif %}</div>{% endif %}
+  </section>
+
+  <section class="ov-panel ov-waterfall{% if not waterfall.rows %} ov-waterfall-empty{% endif %}" aria-labelledby="waterfall-title">
+    <div class="ov-panel-heading"><div><h2 id="waterfall-title">成本增减</h2><p>{{ waterfall.before }} → {{ waterfall.after }} · 按科目</p></div></div>
+    {% if waterfall.rows %}{{ waterfall.rows|json_script:'overview-waterfall-data' }}<div id="overview-waterfall" class="ov-echart"></div><details class="ov-chart-values"><summary>查看数值</summary><div class="table-wrap"><table><thead><tr><th>科目 / 月份</th><th>金额 / 元</th></tr></thead><tbody>{% for row in waterfall.rows %}<tr><th>{{ row.label }}</th><td>{{ row.value|money }}</td></tr>{% endfor %}</tbody></table></div></details>{% else %}<p class="ov-chart-detail">待补齐本月及上月成本</p>{% endif %}
+  </section>
+
+  <section class="ov-panel ov-ranking" aria-labelledby="ranking-title">
+    <div class="ov-panel-heading"><h2 id="ranking-title">业务组排行</h2><label class="sr-only" for="ranking-metric">对比指标</label><select id="ranking-metric">{% for ranking in charts.rankings %}<option value="{{ ranking.key }}">{{ ranking.label }}</option>{% endfor %}</select></div>
+    {% for ranking in charts.rankings %}<div class="ov-ranking-view" data-metric="{{ ranking.key }}" {% if not forloop.first %}hidden{% endif %}>
+      <div class="ov-ranking-meta"><span>{% if ranking.rows %}前 {{ ranking.rows|length }} 组{% else %}暂无记录{% endif %}</span><span>{{ ranking.unit }}</span></div>
+      {% for row in ranking.rows %}<div class="ov-rank-row">
+        <div class="ov-rank-label"><span title="{{ row.department.team.name|default:'共享支持' }} · {{ row.group }} · {{ row.department.name }}">{{ row.department.name }}<small>{{ row.department.team.name|default:'共享支持' }}</small></span><strong>{% if ranking.key == 'people' %}{{ row.value|compact }}{% else %}{{ row.value|money }}{% endif %}</strong></div>
+        <div class="ov-rank-track" aria-hidden="true"><span class="ov-rank-zero" style="left:{{ ranking.zero|unlocalize }}%"></span><i style="left:{{ row.left|unlocalize }}%;width:{{ row.width|unlocalize }}%"></i></div>
+      </div>{% empty %}<p class="ov-empty">{% if ranking.key == 'people' %}等待录入人员{% elif ranking.key == 'cost' %}等待导入实际成本{% else %}等待录入实际收入{% endif %}</p>{% endfor %}
+      <div class="ov-panel-foot"><span>{% if ranking.missing %}{{ ranking.missing }} 组待补充{% else %}{{ ranking.total }} 组已录入{% endif %}</span><a href="#operating-details" data-open-details>全部明细</a></div>
+    </div>{% endfor %}
+  </section>
+
+  <section class="ov-panel" aria-labelledby="coverage-chart-title">
+    <div class="ov-panel-heading"><div><h2 id="coverage-chart-title">资料覆盖</h2><p>已录入 / 业务组数</p></div></div>
+    <div class="ov-matrix-wrap"><table class="ov-matrix"><caption class="sr-only">各团队人员、核定编制、年度预算、实际成本和实际收入的资料覆盖</caption><thead><tr><th scope="col">团队</th><th scope="col">人员</th><th scope="col">编制</th><th scope="col">预算</th><th scope="col">成本</th><th scope="col">收入</th></tr></thead><tbody>{% for team in charts.matrix %}<tr><th scope="row">{{ team.name }}</th>{% for cell in team.cells %}<td><span class="ov-heat-cell {% if not cell.count %}ov-heat-empty{% elif cell.percent == 100 %}ov-heat-dark{% endif %}" title="{{ team.name }} · {{ cell.label }}：{{ cell.count }} / {{ team.total }} 组已录入">{{ cell.count }}<small>/{{ team.total }}</small></span></td>{% endfor %}</tr>{% empty %}<tr><td colspan="6">暂无业务组</td></tr>{% endfor %}</tbody>{% if charts.matrix %}<tfoot><tr><th scope="row">合计</th>{% for cell in charts.coverage %}<td>{{ cell.count }}<small>/{{ operations.rows|length }}</small></td>{% endfor %}</tr></tfoot>{% endif %}</table></div>
+    <div class="ov-coverage-actions"><a href="{% url 'data_checks' %}{{ query }}">查看待补资料清单</a><a href="{% url 'staffing_planning' %}{{ query }}">待核定 {{ operations.staffing.missing_approvals }} 组</a><a href="{% url 'budgets' %}{{ query }}">待补预算 {{ operations.missing_budgets }} 组</a>{% if can_salary %}<a href="{% url 'imports' %}{{ query }}&amp;kind=cost">待补成本 {{ operations.missing_costs }} 组</a>{% endif %}{% if user.is_staff %}<a href="{% url 'admin:workforce_output_changelist' %}">待补收入 {{ operations.missing_revenue }} 组</a>{% endif %}</div>
+    <div class="ov-heat-legend"><span><i class="ov-heat-empty"></i>无记录</span><span><i class="ov-heat-partial"></i>部分录入</span><span><i class="ov-heat-full"></i>资料已齐</span></div>
+    
+  </section>
+
+
+
+
+
+
+</div>
+
+{{ organization_visuals|json_script:'overview-organization-data' }}
+<div class="ov-structure-grid">
+  <section class="ov-panel" aria-labelledby="hierarchy-title">
+    <div class="ov-panel-heading"><div><h2 id="hierarchy-title">组织层级</h2><p>团队 / 部门 / 业务组</p></div><button type="button" class="small secondary" id="sunburst-reset">全部层级</button></div>
+    {% if organization_visuals.total %}<div id="overview-sunburst" class="ov-echart"></div><p class="ov-chart-detail" id="sunburst-detail" aria-live="polite">已登记 {{ organization_visuals.total }} 人</p>{% else %}<p class="ov-empty">待录入人员</p>{% endif %}
+  </section>
+  <section class="ov-panel" aria-labelledby="network-title">
+    <div class="ov-panel-heading"><div><h2 id="network-title">成员关系</h2><p>一人一点 · 同组连线</p></div><label class="sr-only" for="network-group">业务组</label><select id="network-group"><option value="">全部业务组</option></select><button type="button" class="small secondary" id="network-reset">复位</button></div>
+    {% if organization_visuals.members %}<div id="overview-network" class="ov-echart"></div><p class="ov-chart-detail" id="network-detail" aria-live="polite">{{ organization_visuals.members|length }} 名在岗成员{% if organization_visuals.unnamed %} · {{ organization_visuals.unnamed }} 人缺少明细{% endif %}</p>{% else %}<p class="ov-empty">待录入成员明细</p>{% endif %}
+  </section>
+</div>
+
+<details class="ov-details" id="operating-details"><summary><span>业务组经营明细 <small>{{ operations.rows|length }} 组</small></span><span class="ov-expand-hint">展开 / 收起</span></summary>{% include 'workforce/operating_table.html' %}</details>
+{% else %}<section class="card empty"><h2>从第一个经营月份开始</h2><p>请建立经营月份，再导入业务组、人员、编制和预算。</p>{% if user.is_staff %}<a class="button" href="/admin/">建立基础资料</a>{% endif %}</section>{% endif %}
+</div>{% endblock %}

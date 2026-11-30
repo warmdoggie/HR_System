@@ -1,0 +1,24 @@
+{% extends 'workforce/base.html' %}{% load static %}
+{% block title %}人员维护 · HECI Team{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/employees.css' %}"><script src="{% static 'workforce/employees.js' %}" defer></script>{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block period_notice %}{% endblock %}
+{% block content %}
+<section class="employee-workspace">
+  <header class="employee-heading"><div><h1>人员维护 <span>{{ pagination.paginator.count }} 人</span></h1><p>少量调整直接编辑；批量调整下载当前资料，修改后上传。</p></div>{% if not pending %}<a class="button" href="{% url 'employee_upload' %}">上传修改表</a>{% endif %}</header>
+  <nav class="employee-tabs" aria-label="档案状态"><a href="?month={{ period|default:'' }}"{% if not pending %} aria-current="page"{% endif %}>已建档</a><a href="?view=pending&amp;month={{ period|default:'' }}"{% if pending %} aria-current="page"{% endif %}>待建档 <span>{{ pending_count }}</span></a></nav>
+  <div class="employee-card">
+    <form class="employee-filters" method="get">
+      {% if pending %}<input type="hidden" name="view" value="pending">{% endif %}
+      <label class="sr-only" for="employee-month">名单月份</label><select name="month" id="employee-month">{% for p in periods %}<option value="{{ p }}"{% if p.pk == period.pk %} selected{% endif %}>{{ p }} 名单</option>{% empty %}<option value="">暂无名单月份</option>{% endfor %}</select>
+      <label class="sr-only" for="employee-department">部门</label><select name="department" id="employee-department"><option value="">全部部门</option>{% regroup departments by team as groups %}{% for group in groups %}<optgroup label="{{ group.grouper.name|default:'其他部门' }}">{% for d in group.list %}<option value="{{ d.pk }}"{% if department == d.pk|stringformat:'s' %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+      <label class="sr-only" for="employee-search">姓名或工号</label><input name="q" id="employee-search" type="search" value="{{ search }}" placeholder="姓名 / 工号" maxlength="100">
+    </form>
+    {% if not pending %}<form id="employee-export" class="employee-bulk" method="get" action="{% url 'employee_export' %}"><input type="hidden" name="month" value="{{ period|default:'' }}"><input type="hidden" name="department" value="{{ department }}"><input type="hidden" name="q" value="{{ search }}"><span id="employee-selection" aria-live="polite">当前筛选 {{ pagination.paginator.count }} 人，可勾选本页人员</span><button type="submit" class="secondary"{% if not pagination.paginator.count %} disabled{% endif %}>下载筛选结果</button></form>{% endif %}
+    <div class="table-wrap"><table class="employee-table"><thead><tr>{% if not pending %}<th class="employee-check"><input type="checkbox" id="employee-select-all" aria-label="勾选本页全部人员"></th>{% endif %}<th>姓名</th><th>工号</th><th>部门 / 岗位</th><th>{% if pending %}档案{% else %}最近更新{% endif %}</th><th><span class="sr-only">操作</span></th></tr></thead><tbody>
+      {% for row in pagination %}<tr>{% if not pending %}<td class="employee-check"><input type="checkbox" name="selected" value="{{ row.pk }}" form="employee-export" aria-label="选择 {{ row.name }}"></td>{% endif %}<td><strong>{{ row.name }}</strong></td><td>{% if pending %}{{ row.employee_number|default:'—' }}{% else %}{{ row.number|default:'—' }}{% endif %}</td><td>{% if pending %}{{ row.roster.department.name }}<small>{{ row.position|default:'—' }}</small>{% else %}{{ row.profile_roster.0.roster.department.name|default:'待关联' }}<small>{{ row.profile_roster.0.position|default:'—' }}</small>{% endif %}</td><td>{% if pending %}待建档{% else %}{{ row.updated_at|date:'Y-m-d'|default:'—' }}{% endif %}</td><td>{% if pending %}<a href="{% url 'employee_from_member' row.pk %}">完善档案</a>{% else %}<a href="{% url 'employee_profile' row.pk %}">编辑资料</a>{% endif %}</td></tr>{% empty %}<tr><td colspan="6" class="empty">{% if search or department %}没有匹配的人员{% elif pending %}暂无待建档人员{% else %}暂无员工档案，请从待建档名单完善资料{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% if pagination.has_other_pages %}<div class="pagination">{% if pagination.has_previous %}<a href="?{{ filter_query }}&amp;page={{ pagination.previous_page_number }}">上一页</a>{% endif %}<span>{{ pagination.number }} / {{ pagination.paginator.num_pages }}</span>{% if pagination.has_next %}<a href="?{{ filter_query }}&amp;page={{ pagination.next_page_number }}">下一页</a>{% endif %}</div>{% endif %}
+  </div>
+</section>
+{% endblock %}

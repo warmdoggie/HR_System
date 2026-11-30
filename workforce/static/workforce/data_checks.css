@@ -1,0 +1,35 @@
+.check-summary{display:flex;align-items:center;gap:24px;padding:18px 22px;margin-bottom:16px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+.check-summary>div{display:flex;align-items:baseline;gap:9px}
+.check-summary strong{font:500 30px/1.2 Inter,'Segoe UI',sans-serif;color:var(--link);font-variant-numeric:tabular-nums}
+.check-summary span,.check-summary p{font-size:12px}
+.check-summary p{margin:0;flex:1}
+.check-summary b{font-weight:500;color:var(--ink)}
+.check-table{width:100%;table-layout:fixed}
+.check-table th:nth-child(1){width:23%}
+.check-table th:nth-child(2){width:36%}
+.check-table th:nth-child(3){width:24%}
+.check-table th:nth-child(4){width:17%}
+.check-table tbody th,.check-table td{text-align:left;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;padding-top:20px;padding-bottom:20px}
+.check-table strong{font-size:13px;font-weight:500}
+.check-detail{display:block;font-size:11px;color:var(--muted);font-weight:400;margin-top:4px}
+.check-table p,.check-impact,.check-contact{font-size:12px;color:var(--muted)}
+.check-table .button{white-space:normal;text-align:center}
+.check-empty{padding:56px 24px;text-align:center}
+.check-empty p{margin-top:9px}
+.check-note{font-size:12px;line-height:1.8;margin:14px 4px 0}
+@media(max-width:760px){
+  .data-checks .page-heading{flex-wrap:wrap;gap:12px}
+  .check-summary{flex-wrap:wrap;gap:10px 16px;padding:16px}
+  .check-summary p{flex-basis:100%;order:3}
+  .check-summary>.tag{margin-left:auto}
+  .data-checks .table-wrap{padding:0 12px}
+  .check-table,.check-table tbody,.check-table tr,.check-table th,.check-table td{display:block;width:auto;min-width:0}
+  .check-table thead{display:none}
+  .check-table tr{padding:16px 0;border-bottom:1px solid var(--line)}
+  .check-table tr:last-child{border-bottom:0}
+  .check-table tbody th,.check-table td{padding:5px 8px;border:0}
+  .check-table th:nth-child(1){width:100%}
+  .check-table .check-impact::before{content:'影响：'}
+  .check-table td:last-child{padding-top:10px}
+  .check-empty{padding:36px 18px}
+}

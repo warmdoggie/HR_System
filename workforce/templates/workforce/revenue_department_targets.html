@@ -1,0 +1,41 @@
+{% load hr l10n %}
+<section class="card revenue-department-panel" aria-labelledby="department-target-heading">
+  <div class="revenue-department-heading">
+    <div class="revenue-department-title"><h2 id="department-target-heading">部门营收目标</h2>{% if team.can_edit and period and not period.closed %}<button type="button" class="revenue-add-department-toggle" data-add-department aria-expanded="false" aria-controls="add-department-{{ team.unit.pk }}"><span aria-hidden="true">＋</span> 添加部门</button>{% endif %}</div>
+    {% if team.show_department_targets %}<span class="tag {% if team.missing %}pending{% else %}success{% endif %}" {% if team.can_edit %}data-department-pending{% endif %}>{% if team.missing %}{{ team.missing }} 项待填写{% else %}已填齐{% endif %}</span>{% endif %}
+  </div>
+  {% if team.can_edit and period and not period.closed %}
+  <div class="revenue-department-create" id="add-department-{{ team.unit.pk }}" hidden>
+    <form method="post" class="revenue-add-department-form">
+      {% csrf_token %}<input type="hidden" name="action" value="add_revenue_department"><input type="hidden" name="team" value="{{ team.unit.pk }}">
+      <label for="new-department-{{ team.unit.pk }}">部门名称</label>
+      <input id="new-department-{{ team.unit.pk }}" name="name" maxlength="80" required placeholder="请输入部门名称" autocomplete="off">
+      <div class="revenue-department-create-actions"><button type="submit">添加并留档</button><button type="button" class="secondary" data-cancel-department>取消</button></div>
+    </form>
+  </div>
+  {% endif %}
+  {% if team.show_department_targets %}
+  {% if team.can_edit %}<form method="post" class="revenue-form revenue-departments-form">{% csrf_token %}<input type="hidden" name="action" value="save_revenue"><input type="hidden" name="team" value="{{ team.unit.pk }}"><input type="hidden" name="unit_ids" value="{{ team.unit_ids }}"><input type="hidden" name="scope" value="departments">{% endif %}
+  <div class="revenue-department-columns" aria-hidden="true"><span>部门 / 业务组</span><span>总营收目标 / 元</span><span>人均营收目标 / 元/人</span></div>
+  <div class="revenue-department-list">
+    {% for child in team.departments %}
+    {% ifchanged child.group %}<h3 class="revenue-form-group">{{ child.group }}</h3>{% endifchanged %}
+    <div class="revenue-department-row" data-department-name="{{ child.unit.name }}" data-department-group="{{ child.group }}" data-goal-value="{{ child.input|unlocalize }}" data-per-capita-goal="{{ child.per_capita_input|unlocalize }}" data-same-dates="{{ child.same_dates|yesno:'true,false' }}">
+      {% if team.can_edit %}
+      <label for="goal-{{ child.unit.pk }}">{{ child.unit.name }}{% if not child.same_dates %}<small class="revenue-department-date-warning">期限不同，保存时统一</small>{% endif %}</label>
+      <div class="revenue-department-metric"><span class="revenue-mobile-metric">总营收目标 / 元</span><input id="goal-{{ child.unit.pk }}" name="value_{{ child.unit.pk }}" aria-label="{{ child.unit.name }}总营收目标" type="number" inputmode="decimal" min="0" step="0.01" placeholder="待填写" value="{{ child.input|unlocalize }}" data-department-value {% if not period or period.closed %}disabled{% endif %}></div>
+      <div class="revenue-department-metric"><span class="revenue-mobile-metric">人均营收目标 / 元/人</span><input id="per-capita-{{ child.unit.pk }}" name="per_capita_{{ child.unit.pk }}" aria-label="{{ child.unit.name }}人均营收目标" type="number" inputmode="decimal" min="0" step="0.01" placeholder="待填写" value="{{ child.per_capita_input|unlocalize }}" data-per-capita-value {% if not period or period.closed %}disabled{% endif %}></div>
+      {% else %}<span>{{ child.unit.name }}{% if not child.same_dates %}<small class="revenue-department-date-warning">{{ child.start_date|date:'Y-m-d' }} 至 {{ child.end_date|date:'Y-m-d' }}</small>{% endif %}</span><div class="revenue-department-metric"><span class="revenue-mobile-metric">总营收目标 / 元</span><strong>{{ child.value|money }}</strong></div><div class="revenue-department-metric"><span class="revenue-mobile-metric">人均营收目标 / 元/人</span><strong>{{ child.per_capita_value|money }}</strong></div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if team.can_edit or not team.different_dates %}
+  <dl class="revenue-department-summary" aria-live="polite" aria-atomic="true">
+    <div><dt>已填部门合计</dt><dd data-department-total>{% if team.has_department_total %}{{ team.department_total|money }}{% else %}—{% endif %}</dd></div>
+    <div><dt>整体 − 部门合计</dt><dd data-target-gap>{% if team.has_department_total %}{{ team.department_gap|money }}{% else %}—{% endif %}</dd></div>
+  </dl>
+  {% else %}<p class="revenue-department-date-warning">部门期限不同，暂不合计。</p>{% endif %}
+  {% if team.can_edit and period and not period.closed %}<div class="revenue-save-row"><button type="submit">保存并留档</button></div>{% endif %}
+  {% if team.can_edit %}</form>{% endif %}
+  {% else %}<div class="revenue-department-empty">部门清单待补充</div>{% endif %}
+</section>

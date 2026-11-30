@@ -1,0 +1,18 @@
+{
+  "company": "星禾科技有限公司（模拟）",
+  "month": "2026-11-01",
+  "number_prefix": "SIM",
+  "grades": {"P1": 6000, "P2": 8000, "P3": 11000, "P4": 15000, "M1": 22000},
+  "departments": [
+    {"code": "SALES", "team": "市场事业部", "name": "销售部", "count": 16, "positions": ["销售经理", "客户经理", "销售专员"], "method": "revenue"},
+    {"code": "ECOM", "team": "市场事业部", "name": "电商运营部", "count": 14, "positions": ["运营经理", "店铺运营", "内容运营"], "method": "revenue"},
+    {"code": "BRAND", "team": "市场事业部", "name": "品牌市场部", "count": 10, "positions": ["品牌经理", "品牌策划", "视觉设计"], "method": "ratio"},
+    {"code": "PRODUCT", "team": "产品研发事业部", "name": "产品部", "count": 10, "positions": ["产品负责人", "产品经理", "交互设计"], "method": "ratio"},
+    {"code": "DEV", "team": "产品研发事业部", "name": "研发部", "count": 12, "positions": ["研发经理", "开发工程师", "测试工程师"], "method": "hours"},
+    {"code": "DELIVERY", "team": "产品研发事业部", "name": "交付部", "count": 10, "positions": ["交付经理", "实施顾问", "技术支持"], "method": "hours"},
+    {"code": "SUPPLY", "team": "运营支持中心", "name": "供应链部", "count": 10, "positions": ["供应链经理", "采购专员", "仓储专员"], "method": "hours"},
+    {"code": "SERVICE", "team": "运营支持中心", "name": "客户服务部", "count": 8, "positions": ["客服主管", "客户成功专员", "售后专员"], "method": "hours"},
+    {"code": "HR", "team": "运营支持中心", "name": "人力行政部", "count": 6, "positions": ["人力经理", "人事专员", "行政专员"], "method": "ratio"},
+    {"code": "FINANCE", "team": "运营支持中心", "name": "财务部", "count": 4, "positions": ["财务经理", "会计", "出纳"], "method": "ratio"}
+  ]
+}

@@ -1,0 +1,51 @@
+{% load hr l10n %}
+{% if operations.targets %}
+<section class="ov-panel ov-goals" aria-labelledby="goals-title">
+  <div class="ov-panel-heading"><h2 id="goals-title">目标完成</h2><a href="{% url 'targets' %}{{ query }}">目标与标准 ↗</a></div>
+  <div class="ov-goal-grid">{% for row in operations.targets %}<div class="ov-goal">
+    <div class="ov-goal-heading"><span>{{ row.team.name }}</span><strong>{% if row.percent != None %}{{ row.percent|floatformat:1 }}<small>%</small>{% else %}<small>{{ row.note }}</small>{% endif %}</strong></div>
+    <div class="ov-progress{% if row.percent == None %} is-pending{% endif %}" aria-label="{{ row.team.name }}：{% if row.percent != None %}完成 {{ row.percent|pct }}{% else %}{{ row.note }}{% endif %}"><i style="width:{{ row.width|unlocalize }}%"></i></div>
+    <div class="ov-goal-values"><span>本月收入 <b>{{ row.actual|money }}</b></span><span>目标 <b>{{ row.value|money }}</b></span></div>
+    <small>{% if row.start %}{{ row.start|date:'Y.m.d' }} — {{ row.end|date:'Y.m.d' }}{% else %}目标期限待设置{% endif %} · 元</small>
+  </div>{% endfor %}</div>
+</section>
+{% endif %}
+<div class="ov-summary-grid{% if not finance_insights.has_data %} ov-finance-pending{% endif %}">
+  <section class="ov-panel" aria-labelledby="capacity-title">
+    <div class="ov-panel-heading"><h2 id="capacity-title">编制与缺口</h2><a href="{% url 'staffing_planning' %}{{ query }}">编制测算 ↗</a></div>
+    <div class="ov-stat-row"><div><span>已核定</span><strong>{{ operations.staffing.approved|compact }}<small>人</small></strong></div><div><span>可招聘</span><strong>{{ operations.staffing.available|compact }}<small>人</small></strong></div><div><span>超编占用</span><strong class="{% if operations.staffing.over %}ov-warning{% endif %}">{{ operations.staffing.over }}<small>人</small></strong></div></div>
+    <div class="ov-capacity-key"><span><i></i>在岗</span><span><i class="held"></i>待到岗</span><span><i class="approved"></i>核定</span></div>
+    {% for row in operations.capacity %}<a class="ov-capacity-row" href="{{ row.staffing_url }}">
+      <div><span>{{ row.department.name }}</span><small>{% if row.over %}超编 {{ row.over }}{% else %}可招 {{ row.available }}{% endif %} 人</small></div>
+      <div class="ov-capacity-track" aria-label="在岗 {{ row.people }}，待到岗 {{ row.reserved }}，核定 {{ row.approved }} 人"><i style="width:{{ row.actual_width|unlocalize }}%"></i><i class="held" style="width:{{ row.held_width|unlocalize }}%"></i><b style="left:{{ row.approved_marker|unlocalize }}%"></b></div>
+    </a>{% empty %}<p class="ov-empty">待核对编制与在岗人数</p>{% endfor %}
+    <div class="ov-panel-foot"><span>按超编、可招人数排列 · 前6组</span>{% if operations.staffing.missing_approvals %}<a href="{% url 'staffing_planning' %}{{ query }}">{{ operations.staffing.missing_approvals }} 组待核定</a>{% endif %}</div>
+  </section>
+  <section class="ov-panel" aria-labelledby="hiring-title">
+    <div class="ov-panel-heading"><h2 id="hiring-title">招聘与到岗</h2><a href="{% url 'hiring' %}?month={{ period }}">招聘进展 ↗</a></div>
+    <div class="ov-stat-row"><div><span>待到岗占编</span><strong>{{ operations.staffing.reserved }}<small>人</small></strong></div><div><span>本月到岗</span><strong>{{ operations.hiring.arrivals }}<small>人</small></strong></div></div>
+    <div class="ov-arrival">
+      <div class="ov-goal-heading"><span>有效需求到岗进度</span><strong>{% if operations.hiring.arrival.total %}{{ operations.hiring.arrival.percent|floatformat:1 }}<small>%</small>{% else %}<small>暂无有效需求</small>{% endif %}</strong></div>
+      <div class="ov-progress"><i style="width:{{ operations.hiring.arrival.percent|unlocalize }}%"></i></div>
+      <p>{{ operations.hiring.arrival.arrived }} / {{ operations.hiring.arrival.total }} 人已到岗</p>
+    </div>
+    <div class="ov-action-list"><a href="{% url 'hiring' %}?month={{ period }}&amp;status=pending">待审核申请 <strong>{{ operations.hiring.pending }}<small>项</small></strong></a><a href="{% url 'hiring' %}?month={{ period }}&amp;view=execution&amp;status=ready">待开始招聘 <strong>{{ operations.hiring.ready }}<small>项</small></strong></a></div>
+    <div class="ov-panel-foot"><span>到岗进度按有效招聘需求累计</span><a href="{% url 'hiring' %}?month={{ period }}&amp;view=execution">查看执行</a></div>
+  </section>
+  <section class="ov-panel ov-budget-panel" aria-labelledby="composition-title">
+    <div class="ov-panel-heading"><h2 id="composition-title">年度预算构成</h2><a href="{% url 'budgets' %}{{ query }}">人员预算 ↗</a></div>
+    {% if operations.annual_budget != None %}
+    {{ operations.components|json_script:'overview-budget-components' }}
+    <div class="ov-budget-body"><div class="ov-budget-composition"><div class="ov-budget-chart" id="overview-budget-ring"></div><div class="ov-component-values">{% for row in operations.components %}<div><span><i class="component-{{ forloop.counter0 }}"></i>{{ row.label }}</span><strong>{{ row.value|money }}</strong></div>{% endfor %}<small>单位：元</small></div></div>
+    <div class="ov-budget-divisions">{% for row in operations.budget_divisions %}<a href="{% url 'budgets' %}{{ query }}&amp;division={{ row.name|urlencode }}"><span>{{ row.name }}</span><strong>{{ row.value|money }}</strong><i style="width:{{ row.width|unlocalize }}%"></i></a>{% endfor %}</div>
+    </div><div class="ov-panel-foot"><span>预算最多的前4个部门</span><span>{{ operations.budget_groups }} / {{ operations.rows|length }} 组已覆盖</span></div>
+    {% else %}<p class="ov-empty">待录入人员预算</p>{% endif %}
+  </section>
+  <section class="ov-panel ov-efficiency-panel" aria-labelledby="efficiency-title">
+    <div class="ov-panel-heading"><h2 id="efficiency-title">本月投入与产出</h2>{% if can_salary %}<a href="{% url 'analysis' %}{{ query }}">五维分析 ↗</a>{% endif %}</div>
+    {% if finance_insights.has_data %}
+    <dl class="ov-finance-stats"><div><dt>批准月度预算 / 元</dt><dd>{{ summary.budget|money }}</dd></div><div><dt>预算结余 / 元</dt><dd>{{ finance_insights.remaining|money }}</dd></div><div><dt>人工成本率</dt><dd>{{ finance_insights.cost_rate|pct }}</dd></div><div><dt>人均收入 / 元</dt><dd>{{ summary.per_capita|money }}</dd></div></dl>
+    <div class="ov-panel-foot"><span>人均收入按月均人数计算；缺失项留空</span>{% if can_salary %}<a href="{% url 'costs' %}{{ query }}">成本明细</a>{% endif %}</div>
+    {% else %}<p class="ov-chart-detail">待补齐月度预算、成本、收入与月均人数</p>{% endif %}
+  </section>
+</div>

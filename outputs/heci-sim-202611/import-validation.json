@@ -1,0 +1,43 @@
+{
+  "imports": [
+    {
+      "kind": "people",
+      "valid": 48,
+      "repeated_duplicates": 48
+    },
+    {
+      "kind": "headcount",
+      "valid": 26,
+      "repeated_duplicates": 26
+    },
+    {
+      "kind": "budget",
+      "valid": 26,
+      "repeated_duplicates": 26
+    },
+    {
+      "kind": "cost",
+      "valid": 682,
+      "repeated_duplicates": 682
+    },
+    {
+      "kind": "annual",
+      "valid": 21,
+      "repeated_duplicates": 21
+    }
+  ],
+  "verified_summary": {
+    "people": "44",
+    "average": "43.5",
+    "fte": "44.90476190476190476190476191",
+    "approved": "44",
+    "available": "4",
+    "over": "1",
+    "budget": "759800",
+    "cost": "900972.380000000",
+    "direct": "873222.380000000",
+    "shared": "27750",
+    "unallocated": "17000"
+  },
+  "live_database_touched": false
+}

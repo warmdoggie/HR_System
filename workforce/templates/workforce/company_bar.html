@@ -1,0 +1,5 @@
+{% load static %}{% if current_company %}
+<link rel="stylesheet" href="{% static 'workforce/companies.css' %}">
+<div class="company-bar"><span>当前公司</span><strong>{{ current_company.name }}</strong><a href="{% url 'companies' %}">切换公司</a></div>
+<script src="{% static 'workforce/companies.js' %}" data-company="{{ current_company.pk }}" defer></script>
+{% endif %}

@@ -1,0 +1,3 @@
+{% load static %}<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}HECI Team{% endblock %}</title><link rel="stylesheet" href="{% static 'workforce/app.css' %}">{% include 'workforce/favicon.html' %}{% include 'workforce/palette_assets.html' %}</head>
+<body class="login-page login-centered"><section class="card login-card"><img class="login-logo" src="{% static 'workforce/favicon.svg' %}" alt="HECI Team" width="56" height="56">{% block content %}{% endblock %}</section></body></html>

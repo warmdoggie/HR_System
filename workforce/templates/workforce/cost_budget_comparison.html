@@ -1,0 +1,58 @@
+{% load hr %}
+<section class="card cost-budget" aria-label="实际费用与年度预算对比">
+  <div class="panel-heading">
+    <div><h2>年度预算执行 · {{ comparison.year }}</h2><p>截至 {{ period }}，按当前授权组织汇总已录费用；年度预算与人员预算模块一致。</p></div>
+    <form method="get" class="search-form">
+      <input type="hidden" name="month" value="{{ period }}"><input type="hidden" name="org" value="{{ selected_org }}">
+      {% if details_view %}<input type="hidden" name="view" value="details">{% endif %}
+      <label for="cost-budget-version">对比预算版本</label>
+      <select id="cost-budget-version" name="budget_version">
+        <option value="">各业务组最新版本</option>
+        {% for version in comparison.versions %}<option {% if version == comparison.selected_version %}selected{% endif %}>{{ version }}</option>{% endfor %}
+        {% if comparison.selected_version and comparison.selected_version not in comparison.versions %}<option selected value="{{ comparison.selected_version }}">所选版本不可用</option>{% endif %}
+      </select><button class="small secondary">切换版本</button>
+      <a href="{% url 'budgets' %}{{ query }}&amp;version={{ comparison.selected_version|urlencode }}">查看年度预算</a>
+    </form>
+  </div>
+  {{ cost_charts|json_script:'cost-chart-data' }}
+  <div class="cost-chart-grid">
+    <section class="cost-chart-panel">
+      <h3>年度预算与累计实支</h3>
+      <p class="cost-chart-caption">同一刻度对比，累计截至 {{ period }}</p>
+      <div id="cost-annual-chart" class="cost-chart cost-annual-chart" role="img" aria-label="年度预算与年内已录实际费用条形对比"></div>
+      <dl class="cost-chart-values">
+        <div><dt>年度预算 / 元</dt><dd>{{ comparison.annual_budget|money }}</dd></div>
+        <div><dt>年内已录实际 / 元</dt><dd>{{ comparison.actual|money }}</dd></div>
+        <div><dt>按已录费用剩余 / 元</dt><dd {% if comparison.remaining < 0 %}class="cost-budget-alert"{% endif %}>{{ comparison.remaining|money }}</dd></div>
+        <div><dt>已录费用占年度预算</dt><dd>{{ comparison.rate|pct }}</dd></div>
+      </dl>
+    </section>
+    <section class="cost-chart-panel">
+      <div class="cost-chart-heading"><h3>实际费用走势</h3><div class="cost-chart-switch" role="group" aria-label="费用走势展示方式"><button type="button" data-cost-trend="actual" aria-pressed="true">逐月实支</button><button type="button" data-cost-trend="cumulative" aria-pressed="false">年内累计</button></div></div>
+      <p class="cost-chart-caption" id="cost-trend-caption">柱形展示当月已录费用；未录月份留空，零费用以圆点表示。</p>
+      <div id="cost-trend-chart" class="cost-chart cost-trend-chart" role="img" aria-label="逐月已录实际费用柱形图"></div>
+    </section>
+    <section class="cost-chart-panel cost-items-panel">
+      <h3>{{ period }} 费用科目分布</h3>
+      <p class="cost-chart-caption">按当前部门范围汇总，含共享分摊；冲回后的负数向左展示。</p>
+      {% if cost_charts.items %}<div class="cost-items-scroll"><div id="cost-items-chart" class="cost-chart cost-items-chart" role="img" aria-label="本月各费用科目金额条形图"></div></div>{% else %}<p class="cost-chart-empty">本月尚未录入费用</p>{% endif %}
+      <details class="cost-items-data"><summary>查看科目金额</summary><div class="table-wrap"><table><thead><tr><th>费用科目</th><th class="num">已录实际 / 元</th></tr></thead><tbody>{% for row in cost_charts.items %}<tr><td>{{ row.item }}</td><td class="num">{{ row.amount|money }}</td></tr>{% empty %}<tr><td colspan="2">待录入</td></tr>{% endfor %}</tbody></table></div></details>
+    </section>
+  </div>
+  <noscript><p>请启用 JavaScript 查看图表，或展开下方明细核对金额。</p></noscript>
+  {% if comparison.missing_budgets %}<p class="cost-budget-note cost-budget-alert">以下组织缺少当前版本的年度预算：{{ comparison.missing_budgets|join:'、' }}。补齐后计算余额与使用率。</p>{% endif %}
+  {% if comparison.missing_months %}<p class="cost-budget-note">{{ comparison.missing_months }} 个月存在组织未录入费用，累计仅含已录金额；剩余额度不代表全年结余。真实零费用也需录入零金额记录。</p>{% endif %}
+  {% if comparison.remaining < 0 %}<p class="cost-budget-note cost-budget-alert">已录实际费用已超过所选年度预算。</p>{% endif %}
+  <details>
+    <summary>逐月实际费用 · 1—{{ period.month.month }} 月</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>归属月份</th><th class="num">当月已录实际 / 元</th><th class="num">年内已录累计 / 元</th><th class="num">累计占年度预算</th><th>记录覆盖</th><th>操作</th></tr></thead>
+      <tbody>{% for row in comparison.months %}<tr>
+        <td>{{ row.month|date:'Y-m' }}</td><td class="num">{{ row.actual|money }}</td><td class="num">{{ row.cumulative|money }}</td><td class="num">{{ row.rate|pct }}</td>
+        <td>{% if not row.organizations %}待录入{% elif row.missing_organizations %}已录 {{ row.organizations }}/{{ comparison.organization_count }} 个组织{% else %}各组织已有记录{% endif %}</td>
+        <td>{% if row.established %}<a href="{% url 'costs' %}?month={{ row.month|date:'Y-m' }}&amp;org={{ selected_org }}&amp;budget_version={{ comparison.selected_version|urlencode }}">查看本月</a>{% else %}月份未建立{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+  <p class="cost-budget-note">实际费用汇总工资、企业社保公积金、福利、招聘及本模块其他企业费用（含共享分摊），含更正和冲回差额；个人代扣社保公积金不重复计入。请核对实际科目与预算范围。年度预算未按月分配，本页不计算月度超支；已有记录不代表该月已完整结算。</p>
+</section>

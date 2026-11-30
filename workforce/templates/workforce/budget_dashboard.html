@@ -1,0 +1,54 @@
+{% extends 'workforce/base.html' %}{% load static hr %}
+{% block title %}人员预算 · HECI Team{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/budget-dashboard.css' %}"><script src="{% static 'workforce/budget-dashboard.js' %}" defer></script>{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block footer_note %}{% endblock %}
+{% block content %}
+<div class="budget-dashboard" data-budget-dashboard>
+  <div class="bd-toolbar">
+    <form method="get" class="bd-filters">
+      <div><label for="bd-division">部门 / 事业部</label><select id="bd-division" name="division" onchange="this.form.requestSubmit()"><option value="">全部授权部门</option>{% for division in budget_divisions %}<option {% if selected_division == division %}selected{% endif %}>{{ division }}</option>{% endfor %}</select></div>
+      <div><label for="bd-month">归档月份</label><select id="bd-month" name="month" onchange="this.form.requestSubmit()">{% for p in periods %}<option {% if p.pk == period.pk %}selected{% endif %}>{{ p }}</option>{% empty %}<option value="">暂无月份</option>{% endfor %}</select></div>
+      {% if budget_versions %}<div><label for="bd-version">预算版本</label><select id="bd-version" name="version" onchange="this.form.requestSubmit()"><option value="">各业务组最新版本</option>{% for version in budget_versions %}<option {% if selected_budget_version == version %}selected{% endif %}>{{ version }}</option>{% endfor %}</select></div>{% endif %}
+      <noscript><button class="small secondary">切换范围</button></noscript>
+    </form>
+    <div class="bd-actions"><h1>人员预算</h1><a class="button small secondary" href="{% url 'budgets' %}{{ query }}&amp;view=approved">批准预算记录</a><a class="button small" href="{% url 'planning_upload' 'staffing_budget' %}{{ query }}&amp;source=budgets&amp;division={{ selected_division|urlencode }}">导入编制与预算 ↗</a></div>
+  </div>
+  {% if budget_rows %}<p class="bd-source"><span class="tag">已保存预算</span><span>{{ budget_year }} 年度 · {{ budget_dashboard.versions|join:' / ' }}</span></p>
+  {% else %}<p class="bd-source" role="status">当前范围暂无已保存预算，请通过“导入编制与预算”填写人员预算并确认保存。</p>{% endif %}
+  <p class="bd-source">在编人员按实际薪酬，新增编制按职级薪酬中位值，统一汇总为组织 × 岗位 × 职级预算。</p>
+  {% if budget_legacy %}<p class="notice info">当前包含历史统一月薪标准预算，保留原金额；请下载新模板，补齐在编实际薪酬和新增编制中位值后另存新版本。</p>{% endif %}
+  <dl class="bd-stats" aria-label="年度人员预算概况">
+    <div class="bd-total"><dt>年度预算总额 / 元</dt><dd>{% if budget_rows %}{{ budget_total|money }}{% else %}—{% endif %}</dd></div>
+    <div><dt>工资薪酬 / 元</dt><dd data-stat="base">—</dd></div>
+    <div><dt>企业社保公积金 / 元</dt><dd data-stat="employer">—</dd></div>
+    <div><dt>福利及招聘 / 元</dt><dd>{% if budget_rows %}{{ budget_other|money }}{% else %}—{% endif %}</dd></div>
+    <div><dt>预算编制 / 业务组</dt><dd>{{ budget_people }}<small>人 / {{ budget_dashboard.groups }} 组</small></dd></div>
+  </dl>
+  <div class="bd-layout">
+    <section class="bd-panel bd-division-panel" aria-labelledby="bd-divisions-heading">
+      <div class="bd-panel-heading"><div><h2 id="bd-divisions-heading">预算分布</h2><p data-map-scope>全部部门</p></div><button type="button" class="text-button" data-map-back hidden>返回部门总览 ↖</button></div>
+      <div class="bd-treemap" data-treemap role="group" aria-label="年度预算矩形树图，点击部门下钻到业务组"></div>
+      <div class="bd-zero-list" data-map-zero></div>
+      <p class="bd-chart-note" data-division-note></p>
+    </section>
+    <div class="bd-side">
+      <section class="bd-panel bd-cost-panel" aria-labelledby="bd-components-heading">
+        <div class="bd-panel-heading"><div><h2 id="bd-components-heading">费用构成</h2><p data-component-scope></p></div><button type="button" class="text-button" data-show-division>查看部门合计</button></div>
+        <div class="bd-composition" data-component-chart aria-label="预算费用构成"></div>
+      </section>
+      <section class="bd-panel bd-group-panel" aria-labelledby="bd-groups-heading">
+        <div class="bd-panel-heading"><div><h2 id="bd-groups-heading">业务组预算对比</h2><p data-group-scope></p></div><span class="bd-unit">万元</span></div>
+        <div class="bd-chart-scale" data-group-scale></div>
+        <div class="bd-bar-chart bd-groups" data-group-chart aria-label="业务组年度预算条形图"></div>
+      </section>
+    </div>
+  </div>
+  <details class="bd-panel bd-details" data-member-details>
+    <summary>岗位职级预算明细 <span data-member-scope></span><small>展开查看</small></summary>
+    <div class="bd-member-table" tabindex="0" role="region" aria-label="预算明细"><table><thead><tr><th>岗位</th><th>业务组</th><th>薪酬职级</th><th class="num">编制数</th><th class="num">在编人数</th><th class="num">新增人数</th><th class="num">在编月实际薪酬 / 元</th><th class="num">职级薪酬中位值 / 元</th><th class="num">工资薪酬 / 元</th><th class="num">企业社保公积金 / 元</th><th class="num">福利预算 / 元</th><th class="num">招聘预算 / 元</th><th class="num">预算合计 / 元</th><th>预算版本</th></tr></thead><tbody data-member-rows></tbody></table></div>
+    <p class="bd-chart-note">年度工资薪酬＝（在编月实际薪酬合计＋新增编制×职级月薪中位值）×12；年度人员预算＝年度工资薪酬×（1＋企业社保公积金费率）＋福利预算＋招聘预算。未导入的业务组不计入合计。</p>
+  </details>
+</div>
+{{ budget_dashboard|json_script:'budget-dashboard-data' }}
+{% endblock %}

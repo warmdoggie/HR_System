@@ -1,0 +1,3 @@
+{% extends 'registration/base.html' %}
+{% block title %}注册账号 · HECI Team{% endblock %}
+{% block content %}<h1>注册账号</h1><p>填写自己的中文或英文账号，选择岗位角色。管理员审核并开通试用后即可进入系统。</p><form method="post">{% csrf_token %}{{ form.as_p }}<input type="hidden" name="next" value="{{ next }}"><button>提交注册申请</button></form><p class="account-link">已有账号？<a href="{% url 'login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}">返回登录</a></p>{% endblock %}

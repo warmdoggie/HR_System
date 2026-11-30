@@ -1,0 +1,11 @@
+.venv
+.design
+.taste-skill
+.git
+.env*
+*.sqlite3
+**/__pycache__
+staticfiles
+artifacts
+.local
+backups

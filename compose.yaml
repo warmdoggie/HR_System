@@ -1,0 +1,42 @@
+name: hengxu-hr
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: hr_system
+      POSTGRES_USER: hr_system
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在.env设置数据库密码}
+    volumes:
+      - hr_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hr_system -d hr_system"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+  web:
+    build: .
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?请设置应用密钥}
+      DJANGO_DEBUG: "0"
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-127.0.0.1,localhost}
+      DJANGO_HTTPS: ${DJANGO_HTTPS:-0}
+      DJANGO_TRUST_PROXY: ${DJANGO_TRUST_PROXY:-0}
+      DEMO_MODE: ${DEMO_MODE:-0}
+      POSTGRES_HOST: db
+      POSTGRES_DB: hr_system
+      POSTGRES_USER: hr_system
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8088}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+volumes:
+  hr_data:

@@ -1,0 +1,20 @@
+{% extends 'workforce/base.html' %}{% load static %}
+{% block title %}{{ form.name.value }} · 员工档案{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/employees.css' %}"><script src="{% static 'workforce/employees.js' %}" defer></script>{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block period_notice %}{% endblock %}
+{% block content %}
+<section class="employee-workspace employee-detail">
+  <header class="employee-heading"><div><h1>{{ form.name.value }} <span>{% if employee %}员工档案{% else %}待建档{% endif %}</span></h1><p>{% if current_member %}{{ current_member.roster.department.name }} · {{ current_member.position|default:'岗位待补充' }}{% if current_member.left_on %} · 已离职{% endif %}{% else %}任职信息待关联{% endif %}{% if terms.previous_grade %} · {{ terms.previous_grade }}{% endif %}</p></div><a href="{% url 'employees' %}">返回名单</a></header>
+  <form method="post" class="employee-form">
+    {% csrf_token %}{{ form.version }}{{ form.member_version }}{{ form.baseline }}
+    {% if conflicts %}<section class="employee-conflicts" aria-label="处理资料冲突"><h2>选择需要保留的资料</h2><p>其他人修改了相同字段，请核对当前值。其余修改会一并保存。</p><input type="hidden" name="review" value="{{ review_token }}"><div class="table-wrap"><table class="employee-table"><thead><tr><th>字段</th><th>打开时</th><th>系统当前</th><th>你的修改</th><th>保留哪项</th></tr></thead><tbody>{% for change in conflicts %}<tr><td>{{ change.label }}</td><td>{{ change.before_label }}</td><td>{{ change.current_label }}</td><td>{{ change.incoming_label }}</td><td><select name="choice_{{ change.field }}" aria-label="{{ change.label }}冲突处理" required><option value="">请选择</option><option value="current">保留系统当前值</option><option value="incoming">采用我的修改</option></select></td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+    {% if form.errors or resolution_errors %}<div class="notice error" role="alert">请核对标记的信息。{{ form.non_field_errors }}{% for error in resolution_errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
+    {% for group in profile_groups %}<details class="employee-section"{% if forloop.first or group.has_errors %} open{% endif %}><summary><span>{{ group.title }}</span><span class="employee-section-toggle" aria-hidden="true"></span></summary><div class="employee-fields">
+      {% for field in group.fields %}<div class="employee-field{% if field.name == 'address' or field.name == 'notes' %} employee-wide{% endif %}">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.name == 'identity_number' %}<small>{% if masked_identity %}已登记 {{ masked_identity }}，留空保留{% else %}首次建档填写，仅保存匹配指纹与尾号{% endif %}</small>{% endif %}</div>{% endfor %}
+    </div></details>{% endfor %}
+    <div class="employee-save"><span>{% if employee.updated_at %}更新于 {{ employee.updated_at|date:'Y-m-d H:i' }}{% else %}保存后自动关联人员名单{% endif %}</span><button type="submit">保存档案</button></div>
+  </form>
+  {% if current_member and employee and not current_member.left_on %}<p class="employee-related"><a href="{% url 'movements' %}?month={{ current_member.roster.period }}&amp;member={{ current_member.pk }}">办理人事异动 →</a></p>{% endif %}
+</section>
+{% endblock %}

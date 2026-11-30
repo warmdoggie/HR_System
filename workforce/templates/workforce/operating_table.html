@@ -1,0 +1,11 @@
+{% load hr %}<section class="table-panel">
+<div class="panel-heading"><div><h2>业务组经营对账</h2><p>同一业务组关联目标、花名册、核定编制、最新年度预算和当月实际。缺失项保留待补充。</p></div></div>
+<div class="table-wrap"><table><thead><tr><th>业务组 / 核算编码</th><th class="num">在岗 / 核定</th><th class="num">招聘占编 / 可招聘</th><th class="num">营收目标 / 元</th><th class="num">年度人员预算 / 元</th><th class="num">批准月度预算 / 元</th><th class="num">本月实际成本 / 元</th><th class="num">本月实际收入 / 元</th><th>状态</th></tr></thead><tbody>
+{% for row in operations.rows %}<tr>
+<td><a href="{{ row.staffing_url }}">{{ row.department.name }}</a><small>{{ row.department.team.name|default:'共享支持' }} · {{ row.group }}</small><small>{{ row.organization.code }}</small></td>
+<td class="num">{{ row.people|compact }} / {{ row.approved|compact }}</td><td class="num">{{ row.reserved }} / {{ row.available|compact }}</td>
+<td class="num">{{ row.target|money }}{% if row.target_start %}<small>{{ row.target_start|date:'Y-m-d' }} — {{ row.target_end|date:'Y-m-d' }}</small>{% endif %}</td>
+<td class="num"><a href="{{ row.budget_url }}">{{ row.annual_budget|money }}</a><small>{{ row.budget_version|default:'待保存' }}</small></td>
+<td class="num">{{ row.budget|money }}</td><td class="num">{% if can_salary and row.organization_visible %}<a href="{{ row.cost_url }}">{{ row.cost|money }}</a>{% else %}{{ row.cost|money }}{% endif %}</td><td class="num">{{ row.revenue|money }}</td>
+<td>{% if row.approved == None %}<span class="tag pending">待核定</span>{% elif row.people == None %}<span class="tag pending">人数待补充</span>{% elif row.over %}<span class="tag danger">超编 {{ row.over }} 人</span>{% else %}<span class="tag success">编制内</span>{% endif %}{% if row.cost == None %}<small>实际成本待导入</small>{% endif %}</td>
+</tr>{% empty %}<tr><td colspan="9" class="empty">当前月份与授权范围暂无已保存的业务组数据。</td></tr>{% endfor %}</tbody></table></div></section>

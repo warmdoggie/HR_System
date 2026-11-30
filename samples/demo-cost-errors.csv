@@ -1,0 +1,7 @@
+﻿source_system,source_id,month,org_code,employee_no,item,amount,kind,note
+DEMO,E10237-0,2026-10,EC,E10237,基本工资,9000.00,direct,
+DEMO,E10237-1,2026-10,EC,E10237,绩效工资,2000.00,direct,
+DEMO,E10237-2,2026-10,EC,E10237,单位社保,1800.00,direct,
+DEMO,E10237-3,2026-10,EC,E10237,单位公积金,700.00,direct,
+DEMO,E10237-4,2026-10,EC,E404,福利,200.00,direct,
+DEMO,E10237-5,2026-10,EC,E404,共享费用,800.00,shared,月度共享费用批准分摊表（演示）

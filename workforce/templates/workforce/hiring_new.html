@@ -1,0 +1,22 @@
+<dialog class="hiring-dialog" data-hiring-dialog aria-labelledby="new-hiring-title">
+  <div class="hiring-panel-title"><h2 id="new-hiring-title">{% if adjustment_form %}编制调整申请{% else %}提交招聘材料{% endif %}</h2><button type="button" class="text-button" data-close-hiring aria-label="关闭申请窗口">×</button></div>
+  {% for error in errors %}<div class="notice error" role="alert">{{ error }}</div>{% endfor %}
+  <form method="post" class="hiring-form hiring-form-grid" data-hiring-new data-approvers-url="{% url 'hiring_approvers' %}">{% csrf_token %}<input type="hidden" name="action" value="create">
+    {{ request_form.non_field_errors }}
+    <div>{{ request_form.kind.as_field_group }}</div><div>{{ request_form.period.as_field_group }}</div>
+    <div class="span-all">{{ request_form.department.as_field_group }}</div>
+    <div>{{ request_form.position.as_field_group }}</div><div>{{ request_form.count.as_field_group }}</div>
+    {% if adjustment_form %}
+    <p class="span-all hiring-form-note">审批通过后只更新核定编制。如需招聘，生效后另行提交招聘材料。</p>
+    <p class="span-all hiring-form-note" data-reduction-note hidden>只减少空缺名额。在岗人员需先登记离职，待到岗人员需先释放名额。</p>
+    <div><label for="hiring-approver-role">审批人角色</label><select id="hiring-approver-role" data-approver-role><option value="">全部可选角色</option></select></div><div>{{ request_form.approver.as_field_group }}</div>
+    <p class="span-all hiring-form-note" data-approver-message aria-live="polite">请先选择业务组，再指定其他有团队权限的审批人。</p>
+    {% else %}
+    <div>{{ request_form.expected_on.as_field_group }}</div><div>{{ request_form.channel.as_field_group }}</div>
+    <div class="span-all">{{ request_form.job_description.as_field_group }}</div>
+    <p class="span-all hiring-form-note">编制内补缺无需审批。未细分岗位名额时按业务组总名额检查；已细分时同时检查岗位名额。提交材料后由人事在“招聘执行”中开始招聘。</p>
+    {% endif %}
+    <div class="span-all">{{ request_form.reason.as_field_group }}</div>
+    <div class="hiring-dialog-actions span-all"><button type="button" class="secondary" data-close-hiring>取消</button><button>{% if adjustment_form %}发送编制调整申请{% else %}提交招聘材料{% endif %}</button></div>
+  </form>
+</dialog>

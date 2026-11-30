@@ -1,0 +1,39 @@
+{% extends 'workforce/base.html' %}{% load hr static %}
+{% block title %}人员费用 · HECI Team{% endblock %}
+{% block breadcrumb %}人员费用{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'workforce/cost-charts.css' %}">
+<script defer src="{% static 'workforce/vendor/echarts-5.6.0.min.js' %}"></script>
+<script defer src="{% static 'workforce/cost-charts.js' %}"></script>
+<style>
+.cost-ledger th,.cost-ledger td{padding:8px 10px;line-height:20px;white-space:nowrap}
+.cost-ledger .cost-total{font-weight:600;font-variant-numeric:tabular-nums}
+.cost-ledger .cost-number{color:var(--muted)}
+.cost-ledger .search-form{flex-wrap:wrap}
+.cost-file-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.cost-ledger .search-form label,.cost-ledger .search-form select{font-size:11px}
+.cost-ledger .search-form select{max-width:220px;padding:7px 12px}
+.cost-budget .panel-heading{flex-wrap:wrap;gap:16px}
+.cost-budget .panel-heading p,.cost-budget-note{color:var(--muted);font-size:12px;line-height:1.7}
+.cost-budget details>summary{cursor:pointer;padding:12px 0;font-weight:500}
+.cost-budget .table-wrap{margin-top:12px}
+.cost-budget .cost-budget-note{margin:8px 0}
+.cost-budget .cost-budget-alert{color:var(--danger,#a04b3c)}
+.cost-budget .search-form{flex-wrap:wrap}
+@media(max-width:700px){.cost-heading{flex-direction:column;gap:12px}.cost-heading .cost-file-actions{width:100%}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-heading cost-heading"><div><h1>人员费用</h1><p>按归属月份记录真实费用，工资表通过“上传修改”录入，其他支出通过“补充费用”登记。金额单位：元。</p></div><div class="cost-file-actions"><a class="button secondary" href="{% url 'expenses' %}{{ query }}">补充费用</a><a class="button secondary" href="{% url 'costs' %}{{ query }}{% if not details_view %}&amp;view=details{% endif %}">{% if details_view %}人员汇总{% else %}全部明细{% endif %}</a><a class="button" href="{% url 'import_template' %}{{ query }}&amp;kind=cost">下载编辑表</a><a class="button secondary" href="{% url 'imports' %}{{ query }}&amp;kind=cost">上传修改</a><a class="button secondary" href="{% url 'export_costs' %}{{ query }}">导出原始明细</a></div></div>
+<div class="metric-strip"><div>{{ period }} 已录实际费用 / 元<strong>{% if summary.has_costs %}{{ summary.cost|money }}{% else %}待录入{% endif %}</strong></div><div>直接人工 / 元<strong>{% if summary.has_costs %}{{ summary.direct|money }}{% else %}—{% endif %}</strong></div><div>共享费用 / 元<strong>{% if summary.has_costs %}{{ summary.shared|money }}{% else %}—{% endif %}</strong></div><div>待分摊到人 / 元<strong>{% if summary.has_costs %}{{ summary.unallocated|money }}{% else %}—{% endif %}</strong></div></div>
+{% if budget_comparison %}{% include 'workforce/cost_budget_comparison.html' with comparison=budget_comparison %}{% endif %}
+{% if details_view %}{% include 'workforce/cost_details.html' %}{% else %}<details class="cost-ledger-details" {% if keyword or item or kind or request.GET.page %}open{% endif %}><summary>查看人员成本台账 <span>逐人核对费用 · 支持搜索与导出</span></summary><section class="table-panel cost-ledger">
+<div class="panel-heading"><h2>人员成本台账{% if item %} · {{ item }}{% endif %}</h2><form method="get" class="search-form"><input type="hidden" name="month" value="{{ period }}"><input type="hidden" name="budget_version" value="{{ budget_comparison.selected_version }}"><label for="cost-department">部门</label><select id="cost-department" name="org" onchange="this.form.requestSubmit()"><option value="">全部部门</option>{% for org in org_options %}<option value="{{ org.pk }}" {% if selected_org == org.pk|stringformat:'s' %}selected{% endif %}>{{ org.name }}</option>{% endfor %}</select><input type="hidden" name="item" value="{{ item }}"><input type="hidden" name="kind" value="{{ kind }}"><label class="sr-only" for="q">搜索工号、姓名或来源ID</label><input id="q" name="q" value="{{ keyword }}" placeholder="工号、姓名或来源ID"><button class="small secondary">搜索</button></form></div>
+<div class="table-wrap"><table>
+<thead><tr><th>姓名</th><th>工号</th><th>组织</th>{% for column in cost_columns %}<th class="num">{{ column }}</th>{% endfor %}<th class="num">合计 / 元</th></tr></thead>
+<tbody>{% for row in lines %}
+<tr><td>{% if row.employee_id %}<a href="{% url 'person' row.employee_id %}{{ query }}">{{ row.name }}</a>{% else %}<span class="tag pending">待分摊到人</span>{% endif %}</td><td class="cost-number">{{ row.number|default:'—' }}</td><td>{{ row.organizations|join:' / ' }}</td>{% for amount in row.cells %}<td class="num">{{ amount|money }}</td>{% endfor %}<td class="num cost-total">{{ row.total|money }}</td></tr>
+{% empty %}<tr><td colspan="{{ column_count|default:4 }}" class="empty">没有匹配的成本明细。可先导入成本文件。</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if lines.has_other_pages %}<div class="pagination">{% if lines.has_previous %}<a href="{{ query }}&q={{ keyword|urlencode }}&item={{ item|urlencode }}&kind={{ kind }}&page={{ lines.previous_page_number }}">上一页</a>{% endif %}<span>{{ lines.number }} / {{ lines.paginator.num_pages }}</span>{% if lines.has_next %}<a href="{{ query }}&q={{ keyword|urlencode }}&item={{ item|urlencode }}&kind={{ kind }}&page={{ lines.next_page_number }}">下一页</a>{% endif %}</div>{% endif %}
+</section></details>{% endif %}{% endblock %}

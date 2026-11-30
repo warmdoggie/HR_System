@@ -1,0 +1,32 @@
+{% extends 'workforce/base.html' %}{% load static %}
+{% block title %}待补资料清单 · HECI Team{% endblock %}
+{% block breadcrumb %}待补资料清单{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/data_checks.css' %}">{% endblock %}
+{% block content %}
+<section class="data-checks">
+  <div class="page-heading"><div><h1>待补资料清单</h1><p>按当前公司、月份和账号权限检查。补齐后刷新，已解决的事项会自动移出清单。</p></div><a class="button secondary" href="{% url 'data_checks' %}{{ query }}">刷新检查</a></div>
+  {% if period %}
+  <div class="check-summary" aria-label="检查结果">
+    <div><strong>{{ checklist.issues|length }}</strong><span>项待核对 / 补充</span></div>
+    <p>已检查 <b>{{ checklist.department_count }}</b> 个业务组 · <b>{{ checklist.financial_org_count }}</b> 个有成本的核算组织</p>
+    <span class="tag">{{ period }}{% if period.closed %} · 已关账{% endif %}</span>
+  </div>
+  {% endif %}
+  <div class="table-panel">
+    {% if checklist.issues %}
+    <div class="table-wrap"><table class="check-table"><caption class="sr-only">当前范围内的待补资料与处理入口</caption><thead><tr><th scope="col">业务组 / 核算组织</th><th scope="col">待补资料</th><th scope="col">影响</th><th scope="col">处理</th></tr></thead><tbody>
+      {% for issue in checklist.issues %}
+      <tr><th scope="row"><strong>{{ issue.name }}</strong><span class="check-detail">{{ issue.group }}</span></th><td><strong>{{ issue.title }}</strong><p>{{ issue.detail }}</p></td><td class="check-impact">{{ issue.impact }}</td><td>{% if issue.url %}<a class="button secondary small" href="{{ issue.url }}" aria-label="{{ issue.name }}：{{ issue.action }}">{{ issue.action }}</a>{% else %}<span class="check-contact">{{ issue.action }}</span>{% endif %}</td></tr>
+      {% endfor %}
+    </tbody></table></div>
+    {% else %}
+    <div class="check-empty">
+      {% if not period %}<h2>尚未建立该月份</h2><p>请选择已有业务数据的月份进行检查。</p>
+      {% elif not checklist.department_count and not checklist.financial_org_count %}<h2>当前范围暂无可检查的业务资料</h2><p>可切换月份或组织；有业务资料且获得授权后，这里会显示检查结果。</p>
+      {% else %}<h2>当前检查范围内未发现待补项</h2><p>人员档案、核定编制、花名册和已有成本对应的月度预算，未发现上述缺项。</p>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  <p class="check-note">仅检查已有业务资料的范围；成本和预算问题仅向有薪酬权限的账号显示。清单用于辅助核对，不代表全部资料齐全，也不代替关账审核。</p>
+</section>
+{% endblock %}

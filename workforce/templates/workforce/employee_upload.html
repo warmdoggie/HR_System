@@ -1,0 +1,24 @@
+{% extends 'workforce/base.html' %}{% load static %}
+{% block title %}批量修改人员 · HECI Team{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/employees.css' %}"><script src="{% static 'workforce/employees.js' %}" defer></script>{% endblock %}
+{% block toolbar %}{% endblock %}{% block period_notice %}{% endblock %}
+{% block content %}
+<section class="employee-workspace">
+  <header class="employee-heading"><div><h1>{% if batch %}核对人员修改{% else %}上传人员修改表{% endif %}</h1><p>{% if batch %}确认后生效。未修改的字段保留系统当前资料。{% else %}使用从人员维护下载的当前资料，填写后在这里上传。{% endif %}</p></div><a href="{% url 'employees' %}">返回人员维护</a></header>
+  <ol class="employee-steps" aria-label="批量修改流程"><li>下载当前资料</li><li{% if not batch %} aria-current="step"{% endif %}>上传修改表</li><li{% if batch %} aria-current="step"{% endif %}>核对并确认</li></ol>
+  {% if errors %}<div class="notice error" role="alert"><strong>尚未写入，请核对以下信息</strong><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if batch %}
+    <div class="employee-preview-summary"><span><strong>{{ changed_count }}</strong> 人有修改</span><span><strong>{{ conflict_count }}</strong> 项冲突需选择</span><span>{{ unchanged_count }} 人无需更新</span><a href="{% url 'employee_upload' %}">重新上传</a></div>
+    <form method="post" class="employee-confirm" action="{% url 'employee_upload_review' batch.pk %}">
+      {% csrf_token %}<input type="hidden" name="review" value="{{ review_token }}">
+      {% for row in preview_rows %}{% if row.changes %}<section class="employee-card employee-preview-person"><h2>{{ row.name }} <span>{{ row.number|default:'无工号' }} · Excel 第 {{ row.row }} 行</span></h2><div class="table-wrap"><table class="employee-table employee-differences"><thead><tr><th>字段</th><th>下载时</th><th>系统当前</th><th>本次填写</th><th>处理</th></tr></thead><tbody>
+        {% for change in row.changes %}<tr{% if change.conflict %} class="employee-conflict-row"{% endif %}><td>{{ change.label }}</td><td>{{ change.before_label }}</td><td>{{ change.current_label }}</td><td>{{ change.incoming_label }}</td><td>{% if change.conflict %}<label class="sr-only" for="choice-{{ row.id }}-{{ change.field }}">{{ row.name }}的{{ change.label }}冲突处理</label><select id="choice-{{ row.id }}-{{ change.field }}" name="choice_{{ row.id }}_{{ change.field }}" required><option value="">有冲突，请选择</option><option value="current">保留系统当前值</option><option value="incoming">采用本次填写值</option></select>{% else %}<span class="employee-change-label">将更新</span>{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div></section>{% endif %}{% endfor %}
+      {% if not changed_count %}<div class="employee-card employee-upload-empty">本次资料与系统一致，没有需要更新的内容。</div>{% endif %}
+      <div class="employee-save"><span>{% if batch.committed %}此批次已确认{% elif conflict_count %}请选择每项冲突的处理方式{% else %}整批确认后更新人员档案{% endif %}</span><button type="submit"{% if batch.committed %} disabled{% endif %}>{% if changed_count %}确认保存{% else %}完成核对{% endif %}</button></div>
+    </form>
+  {% else %}
+    <div class="employee-card employee-upload-card"><form method="post" enctype="multipart/form-data">{% csrf_token %}<label for="employee-file">人员资料 Excel</label><input id="employee-file" name="file" type="file" accept=".xlsx" required><p>支持 .xlsx，最多 5 MB、2000 人。上传后先预览，不会直接覆盖。</p><button type="submit">上传并查看差异</button></form><details><summary>填写规则</summary><ul><li>只修改需要调整的单元格。空白不修改；要删除原值，请填写【清空】。</li><li>保留人员编号、表头和校验工作表；删除行不会删除系统人员。</li><li>部门、岗位调整请进入员工资料办理人事异动，填写生效日期。</li><li>首次建档请从“待建档”名单完善资料。</li></ul></details></div>
+  {% endif %}
+</section>
+{% endblock %}

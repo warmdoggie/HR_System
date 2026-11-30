@@ -1,0 +1,11 @@
+{% extends 'admin/base.html' %}{% load static hr %}
+{% block title %}{{ title }} · HECI Team{% endblock %}
+{% block dark-mode-vars %}{% endblock %}
+{% block responsive %}{{ block.super }}<link rel="stylesheet" href="{% static 'workforce/app.css' %}"><link rel="stylesheet" href="{% static 'workforce/admin.css' %}">{% include 'workforce/favicon.html' %}{% include 'workforce/palette_assets.html' %}{% endblock %}
+{% block header %}
+{% demo_environment as demo %}
+{% include 'workforce/sidebar.html' with section='foundation' can_salary=user.is_superuser %}
+{% include 'workforce/company_bar.html' %}{% block foundation_header %}<header id="header"><div id="branding">组织与人力 / 基础资料</div><div id="user-tools"><a href="{% url 'overview' %}">返回经营概览</a>{% if has_permission %}<a href="{% url 'admin:password_change' %}">修改密码</a><form id="logout-form" method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">退出登录</button></form>{% endif %}</div></header>{% endblock %}
+{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block footer %}<span>基础资料以管理员授权为准</span><span>HECI Team · 组织人力经营台</span>{% endblock %}

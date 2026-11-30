@@ -1,0 +1,13 @@
+<p class="sr-only" id="revenue-order-help">拖动调整展示顺序，首位团队将在下次进入时优先展示。也可聚焦团队后按 Alt 加左右方向键排序。</p>
+<div class="revenue-selector-toolbar">
+<div class="revenue-team-choices is-compact" data-revenue-selector data-order-cookie="{{ revenue_order_cookie }}" data-selected-team="{{ selected_revenue_team.unit.pk|default:'' }}" aria-label="营收目标团队" aria-describedby="revenue-order-help">
+{% for team in revenue_teams %}
+<a class="card revenue-team-choice" data-revenue-team="{{ team.unit.pk }}" draggable="false" title="拖动调整展示顺序；点击查看目标" aria-describedby="revenue-order-help" href="?month={{ period }}&amp;team={{ team.unit.pk }}" {% if selected_revenue_team.unit.pk == team.unit.pk %}aria-current="page"{% endif %}>
+  {% if not team.can_edit %}<span class="tag pending">只读查看</span>{% endif %}
+  <h2>{{ team.unit.name }}</h2>
+</a>
+{% endfor %}
+</div>
+<div data-revenue-heading><h1 class="sr-only">营收目标</h1><span class="tag pending">{{ period|default:'请先建立月份' }}</span></div>
+</div>
+<p class="revenue-navigation-status" data-revenue-status role="status" aria-live="polite"></p>

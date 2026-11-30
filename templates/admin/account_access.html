@@ -1,0 +1,8 @@
+{% extends 'admin/base_site.html' %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">基础资料</a> › <a href="{% url 'admin:workforce_accountapplication_changelist' %}">注册账号审核</a> › 配置试用权限</div>{% endblock %}
+{% block content %}<p>{{ application.user.username }} · {{ application.get_approved_role_display }}</p><p>账号审核结果保留，可在这里开通或暂停试用，并调整组织、团队范围。个人薪酬权限需单独配置。</p>
+<form method="post">{% csrf_token %}{{ form.non_field_errors }}<fieldset class="module aligned">
+{% for field in form %}<div class="form-row{% if field.errors %} errors{% endif %}">{{ field.errors }}<div class="flex-container{% if field.field.widget.input_type == 'checkbox' %} checkbox-row{% endif %}">{% if field.field.widget.input_type == 'checkbox' %}{{ field }}{{ field.label_tag }}{% else %}{{ field.label_tag }}{{ field }}{% endif %}</div>{% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}</div>{% endfor %}
+</fieldset><div class="submit-row"><input type="submit" value="保存试用权限" class="default"> <a href="{% url 'admin:workforce_accountapplication_changelist' %}">返回账号列表</a></div></form>{% endblock %}

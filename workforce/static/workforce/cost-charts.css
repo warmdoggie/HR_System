@@ -1,0 +1,25 @@
+.cost-chart-grid{display:grid;grid-template-columns:minmax(300px,2fr) minmax(0,3fr);gap:24px;margin:24px 0}
+.cost-chart-panel{min-width:0}
+.cost-chart-panel h3{font-size:15px;font-weight:500;margin:0}
+.cost-chart-caption{color:var(--muted);font-size:12px;line-height:1.7;margin:6px 0 0}
+.cost-chart-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cost-chart-switch{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:22px}
+.cost-chart-switch button{font-size:12px;padding:5px 12px;min-height:30px;border:0;background:transparent;color:var(--muted)}
+.cost-chart-switch button[aria-pressed=true]{background:var(--teal);color:var(--on-accent)}
+.cost-chart-switch button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.cost-chart{width:100%}
+.cost-annual-chart{height:168px}
+.cost-trend-chart{height:302px}
+.cost-chart-values{margin:0;display:grid;gap:8px}
+.cost-chart-values>div{display:flex;justify-content:space-between;gap:16px;font-size:12px}
+.cost-chart-values dt{color:var(--muted)}
+.cost-chart-values dd{margin:0;font-family:Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:500}
+.cost-items-panel{grid-column:1/-1;border-top:1px solid var(--line);padding-top:20px}
+.cost-items-scroll{max-height:350px;overflow:auto}
+.cost-items-chart{height:250px}
+.cost-chart-empty{color:var(--muted);padding:32px 0;font-size:13px}
+.cost-ledger-details>summary{cursor:pointer;font-size:15px;font-weight:500;padding:20px 24px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+.cost-ledger-details>summary span{font-size:12px;color:var(--muted);font-weight:400;margin-left:12px}
+.cost-ledger-details[open]>summary{margin-bottom:12px}
+@media(max-width:900px){.cost-chart-grid{grid-template-columns:minmax(0,1fr);gap:24px}.cost-chart-panel+.cost-chart-panel{border-top:1px solid var(--line);padding-top:20px}.cost-trend-chart{height:280px}}
+@media(max-width:500px){.cost-chart-values>div{font-size:11px;gap:8px}.cost-chart-values dd{font-size:13px}.cost-chart-switch button{padding:5px 10px}.cost-ledger-details>summary span{display:block;margin:8px 0 0}.cost-budget .search-form select{max-width:100%}}

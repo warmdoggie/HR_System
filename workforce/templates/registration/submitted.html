@@ -1,0 +1,3 @@
+{% extends 'registration/base.html' %}
+{% block title %}申请已提交 · HECI Team{% endblock %}
+{% block content %}<h1>注册申请已提交</h1><p>请联系管理员审核并开通试用。之后使用刚才设置的账号和密码登录，无须再次注册。</p><p class="account-link"><a class="button" href="{% url 'login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}">返回登录</a></p>{% endblock %}

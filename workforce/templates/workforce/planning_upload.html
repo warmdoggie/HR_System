@@ -1,0 +1,63 @@
+{% extends 'workforce/base.html' %}
+{% load static %}
+{% block title %}{{ upload_label }} · Excel导入{% endblock %}
+{% block breadcrumb %}{% if upload_kind == 'staffing_budget' %}{{ upload_return_label }}{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/planning-upload.css' %}"><script src="{% static 'workforce/planning-upload.js' %}" defer></script>{% endblock %}
+{% block scope_controls %}<form method="get" class="range">{% if upload_source %}<input type="hidden" name="source" value="{{ upload_source }}">{% if upload_division %}<input type="hidden" name="division" value="{{ upload_division }}">{% endif %}{% endif %}{% if upload_return_kind %}<input type="hidden" name="return_kind" value="{{ upload_return_kind }}">{% endif %}<label for="upload-month">归档月份</label><select name="month" id="upload-month">{% for p in periods %}<option {% if p.pk == period.pk %}selected{% endif %}>{{ p }}</option>{% empty %}<option value="">尚未建立月份</option>{% endfor %}</select><button class="small secondary">切换月份</button></form>{% endblock %}
+{% block content %}
+<div class="planning-upload">
+<header class="pu-heading">
+  <div class="pu-title-row"><h1>{% if upload_kind == 'staffing_budget' %}编制与年度预算{% else %}{{ upload_label }}{% endif %}导入</h1>{% if period %}<a class="button secondary pu-download" href="{{ upload_query }}&amp;download=1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/></svg>下载{% if upload_kind == 'staffing_budget' %}编制与年度预算{% else %}{{ upload_label }}{% endif %}模板</a>{% endif %}</div>
+  {% if upload_kind == 'staffing_budget' %}<a class="pu-back" href="{{ upload_return_url }}">返回{{ upload_return_label }} ↗</a>{% elif upload_kind == 'revenue_goals' %}<a class="pu-back" href="{% url 'targets' %}{{ query }}">返回经营目标 ↗</a>{% else %}<a class="pu-back" href="{% url 'budgets' %}{{ query }}">返回人员预算 ↗</a>{% endif %}
+{% if upload_kind == 'staffing_budget' %}<p>工作簿包含：编制测算参数、核定编制、人员预算。</p>{% endif %}</header>
+{% if upload_batch %}<details class="pu-resubmit"><summary>下载模板或重新上传文件</summary>{% endif %}
+<section class="card pu-workspace" aria-label="上传工作簿">
+  {% if period %}
+  <form class="pu-upload-form" method="post" enctype="multipart/form-data" action="{{ upload_query }}">{% csrf_token %}
+    <div class="pu-file-field" data-file-field>
+      <svg class="pu-file-icon" width="36" height="42" viewBox="0 0 36 42" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 2h15l8 8v30H7zM22 2v9h8M12 20h13M12 26h13M12 32h8"/></svg>
+      <label for="planning-file" data-file-name>选择已填写的{% if upload_kind == 'staffing_budget' %}完整工作簿{% else %}目标文件{% endif %}</label>
+      <p id="pu-file-hint">{% if upload_kind == 'staffing_budget' %}Excel .xlsx{% else %}Excel .xlsx 或 UTF-8 CSV{% endif %}，不超过 5MB、5000 行</p>
+      <input id="planning-file" type="file" name="file" accept="{% if upload_kind == 'staffing_budget' %}.xlsx{% else %}.xlsx,.csv{% endif %}" aria-describedby="pu-file-hint" required>
+      <span class="pu-file-action" data-file-action aria-hidden="true">点击选择文件</span>
+    </div>
+    <div class="pu-submit-row">
+      <div class="pu-version"><label for="upload-version">版本号</label><input id="upload-version" name="version" maxlength="50" value="{% if upload_batch %}{{ upload_batch.metadata.version }}{% else %}V1.0{% endif %}" required></div>
+      <p class="pu-period">归档 {{ period }}{% if upload_kind == 'staffing_budget' %} / {{ period.month.year }} 年预算{% endif %}</p>
+      <button>上传并校验</button>
+    </div>
+  </form>
+  {% else %}{% if perms.workforce.add_period %}<p>请先建立经营月份，再下载模板填报。</p><a class="button secondary" href="{% url 'admin:workforce_period_add' %}">建立经营月份</a>{% else %}<p>请联系管理员建立经营月份，再下载模板填报。</p>{% endif %}{% endif %}
+  <div class="pu-help-row"><p>先校验预览，确认后才会保存。</p><details class="pu-guide"><summary>填写说明</summary><div class="pu-guide-body">
+  {% if upload_kind == 'staffing_budget' %}
+    <p><strong>只上传一个文件：</strong>分别填写“编制测算参数”“核定编制”“人员预算”sheet，再整本上传。请保留标准sheet和表头。</p>
+    <p><strong>只更新部分数据：</strong>不需更新的sheet可清空数据行、保留表头；未填写的预置空行自动跳过。</p>
+    <p><strong>测算方法：</strong>比例法填“业务人数、支撑比例”；工时法填“总标准工时、单人可用工时、出勤率”。其他方法的字段留空，并填写依据。</p>
+    <p><strong>人员预算：</strong>同一业务组、岗位和职级一行。在编人员填月实际薪酬合计；新增名额填职级薪酬中位值。新增人数由编制数减在编人数计算，缺少对应薪酬依据时不能保存。</p>
+    <p><strong>保存规则：</strong>按sheet核对预览，一次确认全部保存，任何错误整批不写入。年度预算需使用新版本号，测算参数不会自动变成核定结果。</p>
+  {% elif upload_kind == 'personnel_budget' %}<p class="muted">年度 {{ period.month.year }} · 一行对应一个业务组、岗位和职级。保留原预算表字段；系统重算年度薪酬及合计，不执行Excel公式。在编人员按月实际薪酬合计、新增名额按职级薪酬中位值合并计算。保存后进入人员预算图表，实际花费仍在人工成本模块录入。</p>
+  {% elif upload_kind == 'staffing_inputs' %}<p class="muted">比例法、工时法参数保存后进入编制测算；目标倒推法沿用经营目标。测算结果供参考，核定编制需单独确认。</p>
+  {% elif upload_kind == 'staffing_approved' %}<p class="muted">仅上传已核定的业务组编制数并填写核定依据。确认保存将更新核定编制台账。</p>
+  {% else %}<p><strong>已有组织：</strong>目标模板按团队分表，编号放在最后一列。保留编号及归属，填写日期和目标金额即可。</p><p><strong>新增组织：</strong>新增行编号留空，填写授权团队、部门/事业部、业务组/目标单元，填报层级可留空。新增部门请填写新的部门名称及其首个目标单元。确认后自动创建并生成编号；相同团队、部门和名称的已有单元会识别为更新。</p><p><strong>目标口径：</strong>金额单位为元，人均营收为元/人；下属目标期限与团队一致。空白金额表示清空，请核对预览。</p>{% endif %}
+  </div></details></div>
+</section>
+{% if upload_batch %}</details>{% endif %}
+{% if upload_batch %}
+<section class="card pu-preview">
+  <h2>导入预览 · {{ upload_batch.filename }}</h2>
+  <p>版本 {{ upload_batch.metadata.version }} · {{ upload_cells|length }} 条有效记录{% if upload_kind == 'revenue_goals' %} · 新增 {{ upload_new_count }} 条 / 更新 {{ upload_update_count }} 条{% endif %}{% if upload_batch.metadata.total %} · 年度预算 {{ upload_batch.metadata.total }} 元{% endif %}</p>
+  {% if upload_batch.errors %}<div class="notice error" role="alert"><strong>校验未通过，本批次不会写入业务数据。</strong><ul>{% for error in upload_batch.errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+  {% elif upload_batch.committed %}<p class="notice info">该批次已保存，无需重复提交。</p>
+  {% else %}<p class="notice info">校验通过，目前尚未写入业务数据。请核对下表；确认后整批保存，刷新仍保留。</p>{% endif %}
+  {% if upload_kind == 'staffing_budget' %}
+  {% for sheet in upload_sections %}<div><h2>{{ sheet.title }} · {{ sheet.count }} 条</h2>{% if sheet.count %}<div class="table-wrap" tabindex="0"><table><thead><tr>{% for header in sheet.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead><tbody>{% for row in sheet.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>{% else %}<p>本次未填写有效明细，此sheet跳过。</p>{% endif %}</div>{% endfor %}
+  {% else %}
+  <div class="table-wrap" tabindex="0"><table><thead><tr>{% if upload_kind == 'revenue_goals' %}<th>处理方式</th>{% endif %}{% for header in upload_headers %}<th>{{ header }}</th>{% endfor %}</tr></thead><tbody>{% for row in upload_preview_rows %}<tr>{% if upload_kind == 'revenue_goals' %}<td><span class="tag">{{ row.decision }}</span></td>{% endif %}{% for cell in row.cells %}<td>{% if upload_kind == 'revenue_goals' and forloop.last and not cell %}确认后生成{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+  {% endif %}
+  <details><summary>保存前的数据</summary><div class="table-wrap"><table><thead><tr><th>业务单元</th><th>当前数据</th></tr></thead><tbody>{% for name,value in upload_before %}<tr><td>{{ name }}</td><td>{{ value }}</td></tr>{% empty %}<tr><td colspan="2">当前尚无记录，本批次将新增数据。</td></tr>{% endfor %}</tbody></table></div></details>
+  {% if not upload_batch.errors and not upload_batch.committed and upload_batch.owner_id == user.pk %}<form class="pu-confirm" method="post" action="{{ upload_query }}&amp;batch={{ upload_batch.pk }}">{% csrf_token %}<input type="hidden" name="action" value="commit"><input type="hidden" name="batch" value="{{ upload_batch.pk }}"><span>请核对各表内容，确认后整批写入。</span><button>确认保存</button></form>{% endif %}
+</section>
+{% endif %}
+<section class="card pu-history"><div class="pu-section-heading"><h2>{% if shared_test_data %}测试导入记录{% else %}我的导入记录{% endif %}</h2><p>查看校验结果与保存状态</p></div>{% if upload_history %}<div class="table-wrap"><table><thead><tr><th>文件</th><th>归档年度 / 版本</th><th>时间</th><th>状态</th><th>操作</th></tr></thead><tbody>{% for record in upload_history %}<tr><td>{{ record.filename }}</td><td>{{ record.metadata.year }} / {{ record.metadata.version }}</td><td>{{ record.created_at|date:'Y-m-d H:i' }}</td><td><span class="pu-status {% if record.committed %}pu-status-saved{% elif record.errors %}pu-status-error{% endif %}">{% if record.committed %}已保存{% elif record.errors %}待修正{% else %}待确认{% endif %}</span></td><td><a href="{{ upload_query }}&amp;batch={{ record.pk }}">查看详情</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="pu-empty"><strong>暂无导入记录</strong><p>上传工作簿后，可在这里查看预览、校验结果和保存记录。</p></div>{% endif %}</section>
+</div>
+{% endblock %}

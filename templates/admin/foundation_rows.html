@@ -1,0 +1,3 @@
+<div class="foundation-rows">{% for card in group.cards %}
+  <div class="foundation-row"><div><h3><a href="{{ card.admin_url }}">{{ card.label }}</a></h3><p>{{ card.description }}</p></div><a class="foundation-row-action" href="{{ card.admin_url }}">{% if card.view_only %}查看记录{% else %}管理{% endif %}</a></div>
+{% endfor %}</div>

@@ -1,0 +1,8 @@
+<fieldset class="revenue-dates" {% if not period or period.closed %}disabled{% endif %}>
+  <legend>目标期限</legend>
+  <div class="revenue-date-grid">
+    <div><label for="start-{{ item.unit.pk }}">开始日期</label><div class="revenue-date-control"><input id="start-{{ item.unit.pk }}" type="date" name="start_date" value="{{ item.start_date_input }}" data-calendar-input required><button type="button" class="revenue-calendar-toggle" data-calendar-for="start-{{ item.unit.pk }}" aria-label="选择开始日期" aria-haspopup="dialog" aria-expanded="false" aria-controls="revenue-calendar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="3"/><path d="M7.5 3v5m9-5v5M4 11h16m-12 4h3m2 0h3"/></svg></button></div></div>
+    <span aria-hidden="true">至</span>
+    <div><label for="end-{{ item.unit.pk }}">结束日期</label><div class="revenue-date-control"><input id="end-{{ item.unit.pk }}" type="date" name="end_date" value="{{ item.end_date_input }}" data-calendar-input required><button type="button" class="revenue-calendar-toggle" data-calendar-for="end-{{ item.unit.pk }}" aria-label="选择结束日期" aria-haspopup="dialog" aria-expanded="false" aria-controls="revenue-calendar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="3"/><path d="M7.5 3v5m9-5v5M4 11h16m-12 4h3m2 0h3"/></svg></button></div></div>
+  </div>
+</fieldset>

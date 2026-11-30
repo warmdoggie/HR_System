@@ -1,0 +1,31 @@
+.budget-simulation .page-heading { margin-bottom: 16px; }
+.budget-state { display: flex; align-items: flex-start; gap: 12px; color: var(--muted); line-height: 1.7; margin-bottom: 20px; }
+.budget-state .tag { flex-shrink: 0; }
+.budget-simulation .metric-strip small { display: inline; margin-left: 6px; font-size: 13px; font-weight: 400; }
+.budget-upload { display: grid; grid-template-columns: 1fr minmax(300px, 42%); gap: 24px; align-items: start; margin-bottom: 20px; }
+.budget-upload h2 { font-size: 17px; margin-top: 0; }
+.budget-upload p { color: var(--muted); line-height: 1.7; margin: 8px 0 16px; }
+.budget-upload form { display: grid; gap: 10px; }
+.budget-upload input[type=file] { width: 100%; min-width: 0; }
+.budget-upload form button { justify-self: end; }
+.budget-scope select[name=department] { max-width: 340px; }
+.budget-table-scroll { max-height: 520px; overflow: auto; }
+.budget-table-scroll table { min-width: 2370px; }
+.budget-table-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); white-space: nowrap; }
+.budget-table-scroll td { white-space: nowrap; }
+.budget-table-scroll td:last-child { min-width: 280px; max-width: 360px; white-space: normal; line-height: 1.6; }
+.budget-table-scroll .num { font-variant-numeric: tabular-nums; }
+.budget-missing { color: var(--muted); }
+.budget-fields summary { font-size: 15px; font-weight: 500; cursor: pointer; }
+.budget-fields dl { margin-bottom: 0; }
+.budget-fields dl > div { display: grid; grid-template-columns: 100px 1fr; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.budget-fields dl > div:last-child { border-bottom: 0; }
+.budget-fields dt { font-weight: 500; }
+.budget-fields dd { margin: 0; color: var(--muted); line-height: 1.7; }
+@media (max-width: 800px) {
+  .budget-upload { grid-template-columns: 1fr; gap: 20px; }
+  .budget-scope { flex-wrap: wrap; }
+  .budget-scope select[name=department] { max-width: 100%; }
+  .budget-simulation .page-heading { align-items: flex-start; gap: 12px; }
+  .budget-fields dl > div { grid-template-columns: 1fr; gap: 4px; }
+}

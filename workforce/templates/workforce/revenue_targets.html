@@ -1,0 +1,11 @@
+{% load hr l10n %}
+{% if selected_revenue_team %}{% with team=selected_revenue_team %}
+<div class="revenue-target-layout" data-overall-goal="{{ team.input|unlocalize }}">
+{% include 'workforce/revenue_charts.html' %}
+<aside class="revenue-insights" aria-label="目标占比与版本记录">
+{% include 'workforce/revenue_shares.html' %}
+{% include 'workforce/revenue_history.html' %}
+</aside>
+</div>
+{% endwith %}
+{% endif %}

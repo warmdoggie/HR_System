@@ -1,0 +1,21 @@
+{% load l10n %}
+{% if team.can_edit and period and not period.closed %}
+<details class="revenue-target-settings" data-target-settings>
+  <summary aria-label="设置目标金额与日期" title="设置目标金额与日期" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="3"/><path d="M7.5 3v5m9-5v5M4 11h16m-12 4h3m2 0h3"/></svg></summary>
+  <div class="revenue-settings-panel" role="dialog" aria-label="目标设置">
+    <div class="revenue-settings-heading"><h2>目标设置</h2><button type="button" data-close-target-settings aria-label="关闭目标设置">×</button></div>
+    <section class="revenue-focus">
+      <form method="post" class="revenue-form revenue-overall-form">{% csrf_token %}
+        <input type="hidden" name="action" value="save_revenue"><input type="hidden" name="team" value="{{ team.unit.pk }}"><input type="hidden" name="scope" value="team">
+        <label for="goal-{{ team.unit.pk }}" class="revenue-label">整体营收目标 <span class="sr-only">元</span></label>
+        <div class="revenue-amount-field"><input class="revenue-overall" id="goal-{{ team.unit.pk }}" name="value_{{ team.unit.pk }}" type="number" inputmode="decimal" min="0" step="0.01" placeholder="请输入目标金额" value="{{ team.input|unlocalize }}"><span class="revenue-amount-unit" aria-hidden="true">元</span></div>
+        {% include 'workforce/revenue_date_fields.html' with item=team %}
+        <div class="revenue-save-row"><button type="submit">保存并留档</button></div>
+      </form>
+    </section>
+    {% include 'workforce/revenue_department_targets.html' %}
+  </div>
+</details>
+{% else %}
+<div hidden>{% if team.show_department_targets %}{% for child in team.departments %}<span data-department-name="{{ child.unit.name }}" data-department-group="{{ child.group }}" data-goal-value="{{ child.input|unlocalize }}" data-per-capita-goal="{{ child.per_capita_input|unlocalize }}" data-same-dates="{{ child.same_dates|yesno:'true,false' }}"></span>{% endfor %}{% endif %}</div>
+{% endif %}

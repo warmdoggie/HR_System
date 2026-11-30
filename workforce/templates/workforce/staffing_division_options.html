@@ -1,0 +1,1 @@
+{% regroup staffing_divisions by category as division_groups %}{% for group in division_groups %}<optgroup label="{{ group.grouper }}">{% for item in group.list %}<option value="{{ item.value }}" {% if staffing_division == item.value %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</optgroup>{% endfor %}

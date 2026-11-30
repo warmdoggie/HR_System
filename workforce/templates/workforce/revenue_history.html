@@ -1,0 +1,12 @@
+{% load hr %}
+<section class="table-panel revenue-history"><div class="panel-heading"><div><h2>版本记录</h2><p>每次保存独立留档，保留修改人、时间及前后内容。</p></div></div>
+<div class="revenue-history-list" tabindex="0" role="region" aria-label="营收目标版本列表">
+{% for version in revenue_history %}
+<details class="revenue-version"><summary><strong>V{{ version.version }}</strong><span>{{ version.user.get_full_name|default:version.user.username }}</span><time>{{ version.created_at|date:'Y-m-d H:i:s' }}</time><span>{{ version.action }}</span></summary>
+<div class="revenue-version-body">
+<h3>保存后</h3><div class="table-wrap"><table><thead><tr><th>团队 / 部门</th><th class="num">总营收目标 / 元</th><th class="num">人均营收目标 / 元/人</th><th>开始日期</th><th>结束日期</th></tr></thead><tbody>{% for row in version.after %}<tr><td>{{ row.name }}</td><td class="num">{{ row.value|money }}</td><td class="num">{{ row.per_capita_value|default_if_none:''|money }}</td><td>{{ row.start_date }}</td><td>{{ row.end_date }}</td></tr>{% endfor %}</tbody></table></div>
+<h3>修改前</h3><div class="table-wrap"><table><thead><tr><th>团队 / 部门</th><th class="num">总营收目标 / 元</th><th class="num">人均营收目标 / 元/人</th><th>开始日期</th><th>结束日期</th></tr></thead><tbody>{% for row in version.before %}<tr><td>{{ row.name }}</td><td class="num">{{ row.value|money }}</td><td class="num">{{ row.per_capita_value|default_if_none:''|money }}</td><td>{{ row.start_date }}</td><td>{{ row.end_date }}</td></tr>{% empty %}<tr><td colspan="5">首次录入，之前没有记录。</td></tr>{% endfor %}</tbody></table></div>
+</div></details>
+{% empty %}<p class="panel-note">暂无版本记录，首次保存后自动留档。</p>{% endfor %}
+</div>
+</section>

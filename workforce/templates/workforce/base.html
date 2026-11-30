@@ -1,0 +1,10 @@
+{% load static hr %}<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}HECI Team · 组织人力经营台{% endblock %}</title><link rel="stylesheet" href="{% static 'workforce/app.css' %}">{% include 'workforce/favicon.html' %}{% include 'workforce/palette_assets.html' %}{% block extra_head %}{% endblock %}</head>
+<body><a class="skip" href="#main">跳到正文</a>
+{% include 'workforce/sidebar.html' %}
+<main id="main">{% include 'workforce/company_bar.html' %}{% block toolbar %}<header class="toolbar"><span>组织与人力 / {% block breadcrumb %}经营管理{% endblock %}</span>{% block scope_controls %}<form method="get" class="range">{% if budget_comparison %}<input type="hidden" name="budget_version" value="{{ budget_comparison.selected_version }}">{% if details_view %}<input type="hidden" name="view" value="details">{% endif %}{% endif %}{% if budget_approved_view %}<input type="hidden" name="view" value="approved">{% endif %}<label class="sr-only" for="month">月份</label><select name="month" id="month">{% for p in periods %}<option value="{{ p }}" {% if p.pk == period.pk %}selected{% endif %}>{{ p }}</option>{% empty %}<option value="">尚未建立月份</option>{% endfor %}</select><label class="sr-only" for="org">组织</label><select name="org" id="org"><option value="">全部授权组织</option>{% for org in org_options %}<option value="{{ org.pk }}" {% if selected_org == org.pk|stringformat:'s' %}selected{% endif %}>{{ org.name }}</option>{% endfor %}</select><button class="small secondary">切换范围</button></form>{% endblock %}</header>{% endblock %}
+{% for message in messages %}<div role="status" class="notice {{ message.tags }}">{{ message }}</div>{% endfor %}
+{% block period_notice %}{% if period.closed %}<div class="notice warning">{{ period }} 已关账，仅供查询。</div>{% endif %}{% endblock %}
+{% block content %}{% endblock %}
+<footer>{% block footer_note %}<span>{% if demo %}演示数据 · 不用于实际经营决策{% else %}{% if shared_test_data %}测试数据共享查看{% else %}当前可见数据以账号授权组织为准{% endif %}{% endif %}</span>{% endblock %}<span>HECI Team · 组织人力经营台</span></footer></main>
+</body></html>

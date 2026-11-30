@@ -1,0 +1,9 @@
+{% extends 'workforce/base.html' %}{% load static %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/revenue-motion.css' %}"><script src="{% static 'workforce/revenue-navigation.js' %}" defer></script><script type="module" src="{% static 'workforce/revenue-calendar.js' %}"></script><script type="module" src="{% static 'workforce/revenue-targets.js' %}"></script>{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block content %}<div class="revenue-workspace">
+{% include 'workforce/revenue_team_selector.html' %}
+<p><a class="button small secondary" href="{% url 'planning_upload' 'revenue_goals' %}{{ query }}">Excel导入经营目标 ↗</a></p>
+<div class="revenue-detail-content" data-revenue-content {% if not selected_revenue_team %}hidden{% endif %}>
+{% include 'workforce/revenue_targets.html' %}
+</div></div>{% endblock %}

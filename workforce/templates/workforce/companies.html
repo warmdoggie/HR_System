@@ -1,0 +1,26 @@
+{% extends 'registration/base.html' %}{% load static %}
+{% block title %}选择公司 · HR 工作台{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'workforce/companies.css' %}">
+<div class="company-picker">
+  <h1>选择公司</h1>
+  {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+  <div class="company-list">
+  {% for company in companies %}
+    <div class="company-row">
+      <form method="post" action="{% url 'company_switch' %}" class="company-enter">{% csrf_token %}
+        <input type="hidden" name="company" value="{{ company.pk }}"><strong>{{ company.name }}</strong><button>进入</button>
+      </form>
+      {% if user.is_superuser %}<details class="company-edit"><summary aria-label="公司设置"><svg class="company-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></summary>
+        <form method="post" action="{% url 'company_rename' company.pk %}">{% csrf_token %}<label for="name-{{ company.pk }}">公司名称</label><div><input id="name-{{ company.pk }}" name="name" value="{{ company.name }}" maxlength="120" required><button class="secondary">保存</button></div></form>
+        <form method="post" action="{% url 'company_add_member' company.pk %}">{% csrf_token %}<label for="member-{{ company.pk }}">加入已有账号</label><div><input id="member-{{ company.pk }}" name="username" placeholder="账号名称" maxlength="150" required><button class="secondary">加入</button></div></form>
+      </details>{% endif %}
+    </div>
+  {% empty %}<p class="empty">暂无可进入的公司，请联系管理员授权。</p>{% endfor %}
+  </div>
+  {% if user.is_superuser %}<details class="company-create"{% if form.errors %} open{% endif %}><summary>创建公司</summary>
+    <form method="post" action="{% url 'company_create' %}">{% csrf_token %}<label for="new-company">公司名称</label><div><input id="new-company" name="name" value="{{ form.name.value|default:'' }}" maxlength="120" placeholder="填写公司名称" required><button>创建并进入</button></div>{{ form.name.errors }}</form>
+  </details>{% endif %}
+  <form method="post" action="{% url 'logout' %}" class="company-logout">{% csrf_token %}<button class="text-button">退出登录</button></form>
+</div>
+{% endblock %}

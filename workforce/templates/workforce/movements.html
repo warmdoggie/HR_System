@@ -1,0 +1,82 @@
+{% extends 'workforce/base.html' %}{% load static hr %}
+{% block title %}人事异动 · HECI Team{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/movements.css' %}"><script src="{% static 'workforce/movements.js' %}" defer></script>{% endblock %}
+{% block breadcrumb %}人事异动{% endblock %}
+{% block content %}
+<div class="movement-workspace">
+  <header class="movement-heading{% if editable and period and not period.closed %} has-create{% endif %}">
+    <h1>人事异动 <span>{{ pagination.paginator.count|default:0 }}</span></h1>
+    <a href="{% url 'hiring' %}?month={{ period }}">招聘到岗</a>
+  </header>
+  {% for error in errors %}<div class="notice error" role="alert">{{ error }}</div>{% endfor %}
+  {% if editable and period and not period.closed %}
+  <details class="movement-create"{% if selected_member or form.errors %} open{% endif %}>
+    <summary><span class="movement-create-label">新增异动</span><span class="movement-cancel-label">取消</span></summary>
+    <div class="movement-registration">
+      <form method="get" class="movement-picker" aria-label="选择人员">
+        <h2>选择人员</h2>
+        <input type="hidden" name="month" value="{{ period }}">
+        <input type="hidden" name="org" value="{{ selected_org }}">
+        <div class="movement-picker-controls">
+          <div><label for="movement-department">部门</label><select id="movement-department" name="picker_department"><option value="">选择部门</option>{% regroup picker_departments by team as department_groups %}{% for group in department_groups %}<optgroup label="{{ group.grouper.name|default:'其他部门' }}">{% for department in group.list %}<option value="{{ department.pk }}"{% if picker_department == department.pk|stringformat:'s' %} selected{% endif %}>{{ department.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+          <div><label for="movement-person-search">查找人员</label><input id="movement-person-search" type="search" name="picker_q" value="{{ picker_search }}" placeholder="姓名 / 工号" maxlength="100" autocomplete="off"></div>
+        </div>
+        <p class="movement-picker-status" role="status" aria-live="polite"></p>
+        <div class="movement-person-list">
+          {% for member in members %}<button type="submit" name="member" value="{{ member.pk }}" class="movement-person{% if selected_member.pk == member.pk %} is-selected{% endif %}" data-department="{{ member.roster.department_id }}" data-search="{{ member.name }} {{ member.employee_number }}"><strong>{{ member.name }}</strong><span>{{ member.position|default:'—' }}</span><span>{{ member.roster.department.name }}</span><span class="movement-person-number">{{ member.employee_number }}</span></button>{% endfor %}
+        </div>
+      </form>
+      <section class="movement-editor" aria-labelledby="movement-editor-title">
+      <h2 id="movement-editor-title">登记异动</h2>
+      <p class="movement-editor-empty"{% if selected_member %} hidden{% endif %}>请先选择人员</p>
+      <div class="movement-editor-content"{% if not selected_member %} hidden{% endif %}>
+      {% if selected_member and not selected_member.employee_id %}<p class="notice warning">尚未建档 · <a href="{% url 'employee_from_member' selected_member.pk %}">完善档案</a></p>
+      {% elif form %}
+      <div class="movement-current"><strong>{{ selected_member.name }}</strong><span>{{ selected_member.roster.department.name }} / {{ selected_member.position|default:'—' }}</span><a href="{% url 'employee_from_member' selected_member.pk %}">员工档案</a></div>
+      <form method="post" class="movement-form">
+        {% csrf_token %}{% for field in form.hidden_fields %}{{ field }}{% endfor %}
+        <div class="movement-wide" role="alert">{{ form.non_field_errors }}</div>
+        {% for field in form.visible_fields %}<div{% if field.name == 'reason' %} class="movement-wide"{% endif %}>{{ field.as_field_group }}</div>{% endfor %}
+        <div class="movement-wide movement-actions"><button>保存异动</button></div>
+      </form>
+      {% endif %}
+      </div>
+      </section>
+    </div>
+  </details>
+  {% endif %}
+  <section class="movement-ledger" aria-label="异动记录">
+    <form method="get" class="movement-filters">
+      <input type="hidden" name="month" value="{{ period|default:'' }}"><input type="hidden" name="org" value="{{ selected_org }}">
+      <label class="sr-only" for="movement-search">姓名或工号</label><input id="movement-search" type="search" name="q" value="{{ search }}" placeholder="搜索姓名或工号" maxlength="100">
+      <label class="sr-only" for="movement-kind">异动类型</label><select id="movement-kind" name="kind"><option value="">全部类型</option>{% for value,label in movement_kinds %}<option value="{{ value }}" {% if selected_kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </form>
+    <div class="table-wrap"><table class="movement-table"><thead><tr><th>日期</th><th>人员</th><th>类型</th><th>组织 / 岗位</th><th class="num">月薪变化（元）</th><th><span class="sr-only">详情</span></th></tr></thead><tbody>
+    {% for row in records %}<tr>
+      <td class="movement-date">{{ row.effective_on|date:'Y-m-d' }}</td>
+      <td><strong>{{ row.name }}</strong>{% if row.number %}<span class="movement-sub">{{ row.number }}</span>{% endif %}</td>
+      <td><span class="movement-kind">{{ row.kind }}</span></td>
+      <td>{% if row.kind == '离职' %}{{ row.before.department_name|default:'—' }}<span class="movement-sub">{{ row.before.position|default:'—' }}</span>{% else %}{% if row.before.department_name and row.before.department_name != row.after.department_name %}{{ row.before.department_name }} <span class="movement-arrow">→</span> {% endif %}{{ row.after.department_name|default:'—' }}<span class="movement-sub">{% if row.before.position and row.before.position != row.after.position %}{{ row.before.position }} → {% endif %}{{ row.after.position|default:'—' }}</span>{% endif %}</td>
+      <td class="num">{% if row.salary_visible %}{% if row.salary_change != None %}{% if row.salary_change > 0 %}+{% endif %}{{ row.salary_change|money }}{% else %}<span class="muted">—</span>{% endif %}{% else %}<span class="muted">无权限</span>{% endif %}</td>
+      <td><button type="button" class="text-button" data-movement-dialog="movement-detail-{{ row.id }}" aria-label="查看{{ row.name }}{{ row.kind }}详情">详情</button></td>
+    </tr>{% empty %}<tr><td colspan="6" class="empty">{% if not period %}请先建立经营月份{% else %}暂无异动{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% if pagination.has_other_pages %}<div class="pagination">{% if pagination.has_previous %}<a href="?month={{ period }}&amp;org={{ selected_org }}&amp;kind={{ selected_kind|urlencode }}&amp;q={{ search|urlencode }}&amp;page={{ pagination.previous_page_number }}">上一页</a>{% endif %}<span>{{ pagination.number }} / {{ pagination.paginator.num_pages }}</span>{% if pagination.has_next %}<a href="?month={{ period }}&amp;org={{ selected_org }}&amp;kind={{ selected_kind|urlencode }}&amp;q={{ search|urlencode }}&amp;page={{ pagination.next_page_number }}">下一页</a>{% endif %}</div>{% endif %}
+  </section>
+  {% for row in records %}
+  <dialog id="movement-detail-{{ row.id }}" class="movement-dialog" aria-labelledby="movement-title-{{ row.id }}">
+    <header><div><h2 id="movement-title-{{ row.id }}">{{ row.name }} · {{ row.kind }}</h2><p>{{ row.effective_on|date:'Y-m-d' }}</p></div><form method="dialog"><button class="text-button" aria-label="关闭详情">关闭</button></form></header>
+    <table class="movement-comparison"><thead><tr><th></th><th>变更前</th><th>变更后</th></tr></thead><tbody>
+      <tr><th>组织</th><td>{{ row.before.department_name|default:'—' }}</td><td>{% if row.kind == '离职' %}—{% else %}{{ row.after.department_name|default:'—' }}{% endif %}</td></tr>
+      <tr><th>岗位</th><td>{{ row.before.position|default:'—' }}</td><td>{% if row.kind == '离职' %}—{% else %}{{ row.after.position|default:'—' }}{% endif %}</td></tr>
+      <tr><th>职级</th><td>{{ row.before.job_grade|default:'—' }}</td><td>{{ row.after.job_grade|default:'—' }}</td></tr>
+      <tr><th>状态</th><td>{{ row.old_status }}</td><td>{{ row.new_status }}</td></tr>
+      {% if row.salary_visible %}<tr><th>月薪</th><td>{% if row.old_salary != None %}{{ row.old_salary|money }}{% else %}—{% endif %}</td><td>{% if row.new_salary != None %}{{ row.new_salary|money }}{% else %}—{% endif %}</td></tr>{% endif %}
+    </tbody></table>
+    {% if row.reason %}<div class="movement-reason"><h3>办理依据</h3><p>{{ row.reason }}</p></div>{% endif %}
+    {% if row.identity_pending %}<p>员工档案待关联</p>{% endif %}
+    <footer><span>{{ row.actor }}</span><span>{{ row.created_at|date:'Y-m-d H:i' }}</span></footer>
+  </dialog>
+  {% endfor %}
+</div>
+{% endblock %}

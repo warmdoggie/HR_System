@@ -1,0 +1,11 @@
+.expense-editor summary{cursor:pointer;font-weight:600}
+.expense-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:22px 0}
+.expense-fields label,.expense-share-row label{display:flex;flex-direction:column;gap:7px;min-width:0}
+.expense-fields input,.expense-fields select,.expense-fields textarea,.expense-share-row select,.expense-share-row input{max-width:100%;width:100%}
+.expense-fields small,.expense-share-editor p{color:var(--muted);font-size:12px}
+.expense-share-row{display:grid;grid-template-columns:1fr 1.4fr 1fr 60px;gap:14px;margin:14px 0;align-items:start}
+.expense-share-row input[type=checkbox]{width:auto;align-self:start}
+.expense-editor .errorlist{color:var(--danger,#a83c40)}
+.expense-share-editor{border-top:1px solid var(--line,#e6e3e8);padding-top:12px}
+@media(max-width:800px){.expense-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.expense-share-row{grid-template-columns:1fr 1fr}}
+@media(max-width:480px){.expense-fields{grid-template-columns:1fr}}

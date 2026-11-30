@@ -1,0 +1,19 @@
+{
+  "month": "2026-11",
+  "employees": 48,
+  "groups": 26,
+  "costLines": 682,
+  "annualRows": 21,
+  "opening": 43,
+  "closing": 44,
+  "average": 43.5,
+  "fte": 44.9047619047619,
+  "approved": 44,
+  "available": 4,
+  "over": 1,
+  "budget": 759800,
+  "cost": 900972.38,
+  "direct": 873222.38,
+  "shared": 27750,
+  "unallocated": 17000
+}

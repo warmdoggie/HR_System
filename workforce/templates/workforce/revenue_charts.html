@@ -1,0 +1,15 @@
+{% load hr %}
+<section class="card revenue-charts" data-revenue-charts aria-labelledby="revenue-charts-heading">
+  <div class="revenue-charts-heading"><h2 class="sr-only" id="revenue-charts-heading">营收目标分布</h2>
+  <dl class="revenue-chart-summary" aria-live="polite" aria-atomic="true">
+    <div><dt>整体营收目标 / 元</dt><dd data-chart-whole>{{ team.value|money }}</dd></div>
+    <div><dt>已填部门合计 / 元</dt><dd data-chart-total title="由各部门总营收目标自动汇总">{% if team.has_department_total and not team.different_dates %}{{ team.department_total|money }}{% else %}—{% endif %}</dd></div>
+    <div><dt data-chart-gap-label>整体 − 部门合计 / 元</dt><dd data-chart-gap title="由整体目标和部门合计自动计算">{% if team.has_department_total and not team.different_dates %}{{ team.department_gap|money }}{% else %}—{% endif %}</dd></div>
+  </dl>
+  <div class="revenue-target-period"><span data-target-dates>{% if team.start_date and team.end_date %}<time datetime="{{ team.start_date|date:'Y-m-d' }}">{{ team.start_date|date:'Y-m-d' }}</time><span aria-hidden="true"> — </span><span class="sr-only">至</span><time datetime="{{ team.end_date|date:'Y-m-d' }}">{{ team.end_date|date:'Y-m-d' }}</time>{% else %}目标期限待设置{% endif %}</span>{% include 'workforce/revenue_goal_settings.html' %}</div></div>
+  <p class="revenue-chart-note" data-chart-note></p>
+  <div class="revenue-chart-pair">
+    <figure><figcaption><span>部门总营收目标</span><small>元</small></figcaption><ul class="revenue-chart-bars" data-chart-bars="value" aria-label="各部门总营收目标柱状图">{% if team.show_department_targets %}{% for child in team.departments %}<li><span class="revenue-chart-name">{{ child.unit.name }}</span><span class="revenue-chart-track" aria-hidden="true"></span><strong>{{ child.value|money }}</strong></li>{% endfor %}{% endif %}</ul></figure>
+    <figure><figcaption><span>部门人均营收目标</span><small>元/人</small></figcaption><ul class="revenue-chart-bars" data-chart-bars="perCapita" aria-label="各部门人均营收目标柱状图">{% if team.show_department_targets %}{% for child in team.departments %}<li><span class="revenue-chart-name">{{ child.unit.name }}</span><span class="revenue-chart-track" aria-hidden="true"></span><strong>{{ child.per_capita_value|money }}</strong></li>{% endfor %}{% endif %}</ul></figure>
+  </div>
+</section>

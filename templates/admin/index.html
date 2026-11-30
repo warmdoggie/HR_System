@@ -1,0 +1,27 @@
+{% extends 'admin/base_site.html' %}{% load hr %}
+{% block coltype %}colM{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+{% block foundation_header %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+{% foundation_groups as groups %}{% foundation_months as recent_months %}
+<div class="foundation-workspace">
+  <header class="foundation-heading"><h1>基础资料</h1><p>共用资料与月份管理</p></header>
+  {% if perms.workforce.view_period or perms.workforce.change_period %}
+  <section class="foundation-months" aria-labelledby="foundation-month-title">
+    <div class="foundation-month-heading"><h2 id="foundation-month-title">经营月份</h2><a href="{% url 'admin:workforce_period_changelist' %}">全部月份</a></div>
+    <div class="foundation-month-list">{% for p in recent_months %}
+      <div class="foundation-month"><strong>{{ p }}</strong><span class="foundation-state {% if p.closed %}is-closed{% endif %}">{% if p.closed %}已关账 · 只读{% else %}开放填报{% endif %}</span><a href="{% url 'admin:workforce_period_change' p.pk %}">{% if perms.workforce.change_period %}{% if p.closed %}重新开放填报{% else %}管理月份{% endif %}{% else %}查看月份{% endif %}</a></div>
+    {% empty %}<p class="foundation-month-empty">尚未建立经营月份。{% if perms.workforce.add_period %}<a href="{% url 'admin:workforce_period_add' %}">建立月份</a>{% endif %}</p>{% endfor %}</div>
+  </section>
+  {% endif %}
+  <div class="foundation-primary">{% for group in groups %}{% if group.primary %}
+    <section class="foundation-panel"><header><h2>{{ group.title }}</h2><p>{{ group.description }}</p></header>{% include 'admin/foundation_rows.html' %}</section>
+  {% endif %}{% endfor %}</div>
+  <div class="foundation-secondary">{% for group in groups %}{% if not group.primary %}
+    <details class="foundation-disclosure"><summary>{{ group.title }}<span>{{ group.cards|length }} 项</span></summary><p class="foundation-disclosure-note">{{ group.description }}</p>{% include 'admin/foundation_rows.html' %}</details>
+  {% endif %}{% endfor %}</div>
+  {% if not groups and not recent_months %}<section class="card empty"><h2>尚未分配资料管理权限</h2><p>请联系系统管理员分配相应权限。</p></section>{% endif %}
+</div>
+{% endblock %}
+{% block sidebar %}{% endblock %}
