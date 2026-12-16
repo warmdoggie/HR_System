@@ -1,0 +1,5 @@
+<select name="{{ key }}_{{ member.pk }}" aria-label="{{ member.name }}{{ label }}" required>
+  {% if value == None %}<option value="">待核对</option>{% endif %}
+  <option value="1"{% if value == True %} selected{% endif %}>是</option>
+  <option value="0"{% if value == False %} selected{% endif %}>否</option>
+</select>

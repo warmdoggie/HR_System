@@ -1,0 +1,74 @@
+{% load hr %}
+<section class="table-panel" aria-labelledby="cost-period-title">
+  <div class="panel-heading">
+    <h2 id="cost-period-title">周期经营汇总 · {% if date_report %}{{ current.start|date:'Y-m-d' }}{% if current.end != current.start %} 至 {{ current.end|date:'Y-m-d' }}{% endif %}{% else %}{{ current.start|date:'Y-m' }}{% if current.end != current.start %} 至 {{ current.end|date:'Y-m' }}{% endif %}{% endif %}</h2>
+    <div class="cost-period-tools">
+      <p>去年同期 {% if date_report %}{{ prior.start|date:'Y-m-d' }}{% if prior.end != prior.start %} 至 {{ prior.end|date:'Y-m-d' }}{% endif %}{% if not date_prior_has_data %} 暂无数据{% endif %}{% else %}{{ prior.start|date:'Y-m' }}{% if prior.end != prior.start %} 至 {{ prior.end|date:'Y-m' }}{% endif %}{% if prior not in cost_monthly_windows %} 暂无数据{% endif %}{% endif %}</p>
+      {% if department_chart %}<div class="cost-chart-switch" role="group" aria-label="部门对比口径">
+        <button type="button" data-cost-period="total" aria-pressed="true">总额</button><button type="button" data-cost-period="person" aria-pressed="false">人均</button>
+        {% if department_yoy_chart %}<button type="button" data-cost-yoy aria-pressed="false">同比</button>{% endif %}
+      </div>{% endif %}
+    </div>
+  </div>
+  {% if date_report %}
+    <div class="date-report-note">
+      <p>按发生日取数，整月金额仅在查满整月时计入。人均按各月平均人数和所选天数加权。{% if period_has_notes %}缺项见数据明细。{% endif %}</p>
+      {% if user.is_staff and perms.workforce.view_output %}<a href="{% url 'admin:workforce_output_changelist' %}">实际营收台账</a>{% endif %}
+    </div>
+  {% endif %}
+  {% if department_chart %}
+    {{ department_chart|json_script:'cost-period-chart-data' }}
+    {% if department_yoy_chart %}{{ department_yoy_chart|json_script:'cost-period-yoy-data' }}{% endif %}
+    <div class="cost-period-chart-scroll"><div class="cost-chart" id="cost-period-chart" role="img" aria-label="各部门营收和费用总额"></div></div>
+  {% endif %}
+  <details class="cost-period-details"{% if not department_chart %} open{% endif %}>
+    <summary>查看数据明细</summary>
+    <div class="table-wrap"><table>
+      <thead><tr>
+        <th scope="col">部门</th>
+        <th scope="col" class="num">实际营收 / 元</th>
+        <th scope="col" class="num">实际费用 / 元</th>
+        <th scope="col" class="num">人均营收 / 元/人</th>
+        <th scope="col" class="num">人均费用 / 元/人</th>
+        {% if period_has_notes %}<th scope="col">数据说明</th>{% endif %}
+      </tr></thead>
+      <tbody>{% for row in period_departments %}
+        <tr>
+          <td>{{ row.organization }}</td>
+          {% for field, metric in row.comparison.items %}
+          <td class="num cost-period-metric">
+            {% if metric.current != None %}{{ metric.current|money }}{% elif date_report or row.average == 0 and field == 'per_capita' or row.average == 0 and field == 'per_cost' %}—{% else %}待补齐{% endif %}
+            {% if show_yoy %}
+              <small>同期 {{ metric.previous|money }}</small>
+              {% if metric.change != None %}
+                <small>增减 {% if metric.change > 0 %}+{% endif %}{{ metric.change|money }} · {% if metric.rate != None %}同比 {% if metric.rate > 0 %}+{% endif %}{{ metric.rate|pct }}{% elif metric.previous == 0 %}同期为零{% else %}同期为负{% endif %}</small>
+              {% endif %}
+            {% endif %}
+          </td>
+          {% endfor %}
+          {% if period_has_notes %}<td class="period-department-gaps">
+            {% for label, months in row.missing.items %}<small>{{ label }}{% if date_report %}无记录{% else %}缺报{% endif %} {{ months|join:'、' }}</small>{% endfor %}
+            {% for label, months in row.undated.items %}<small>{{ label }}仅有月度金额未计入 {{ months|join:'、' }}</small>{% endfor %}
+            {% for label, months in row.prior_undated.items %}<small>同期{{ label }}仅有月度金额未计入 {{ months|join:'、' }}</small>{% endfor %}
+            {% if show_yoy %}{% for label, months in row.prior_missing.items %}<small>同期{{ label }}无记录 {{ months|join:'、' }}</small>{% endfor %}{% endif %}
+            {% if row.average == 0 %}<small>周期平均人数为 0</small>{% endif %}
+            {% if not row.missing and not row.undated and not row.prior_undated and not row.prior_missing and row.average != 0 %}—{% endif %}
+          </td>{% endif %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="5" class="empty">当前范围暂无可查询的部门。</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% if cost_monthly_windows %}
+      {% if summary.has_costs %}
+      <dl class="cost-period-components" aria-label="本月费用构成（元）">
+        <div><dt>直接人工 / 元</dt><dd>{{ summary.direct|money }}</dd></div>
+        <div><dt>共享费用 / 元</dt><dd>{{ summary.shared|money }}</dd></div>
+        <div><dt>待分摊到人 / 元</dt><dd>{{ summary.unallocated|money }}</dd></div>
+      </dl>
+      {% endif %}
+      <p>人均值为周期金额除以各月月均人数的平均值。</p>
+      {% include 'workforce/analysis_time.html' with time_windows=cost_monthly_windows compact_costs=True %}
+    {% endif %}
+  </details>
+</section>

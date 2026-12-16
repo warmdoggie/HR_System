@@ -13,6 +13,7 @@
 <div class="expense-fields">{% for field in expense_form.visible_fields %}<label>{{ field.label }}{{ field }}{{ field.errors }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</label>{% endfor %}</div>
 <div class="expense-share-editor"><h3>分配对象</h3><p>可分给一人、多人或部门。均分时不用填金额；按比例时合计100%；按金额时未分完的部分留在原部门。</p>
 {{ share_forms.management_form }}{{ share_forms.non_form_errors }}<div id="expense-shares">{% for share in share_forms %}<div class="expense-share-row">{% for field in share.visible_fields %}<label>{{ field.label }}{{ field }}{{ field.errors }}</label>{% endfor %}{{ share.non_field_errors }}</div>{% endfor %}</div>
+{{ share_employee_ids|json_script:'expense-share-employees' }}
 <template id="expense-share-template"><div class="expense-share-row">{% for field in share_forms.empty_form.visible_fields %}<label>{{ field.label }}{{ field }}</label>{% endfor %}</div></template>
 <button class="secondary small" type="button" id="add-expense-share">添加分配对象</button></div>
 <p class="muted">仅登记尚未包含在工资表中的费用。分配保留原科目，同一费用不会因分给多人而重复计入。</p><button {% if period.closed or not period %}disabled{% endif %}>{% if expense %}确认更正并更新台账{% else %}确认计入月度台账{% endif %}</button></form></details>

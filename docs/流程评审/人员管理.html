@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>人员管理 · HECI Team 流程评审</title>
+<style>
+:root{--ink:#362f2b;--muted:#786d66;--line:#e8dfd8;--accent:#b44922;--light:#fbece2;--green:#286c57}
+*{box-sizing:border-box}
+body{margin:0;min-width:1020px;background:#faf7f4;color:var(--ink);font:14px/1.55 "Source Han Sans CN","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select,a{color:inherit;font:inherit}
+button,a{cursor:pointer;text-decoration:none}
+button{border:0;background:none;border-radius:30px;padding:8px 16px;white-space:nowrap}
+button:hover{background:#f5eee8;color:var(--accent)}
+button:disabled{opacity:.38;cursor:default}
+.primary{background:#bd5026;color:white;font-weight:600}
+.primary:hover{background:#9e4525;color:white}
+.border{border:1px solid #dfd6ce;background:white}
+.text{color:#a44220;padding:5px 9px}
+small,.muted{color:var(--muted);font-size:13px}
+strong,h1,h2,h3,p{margin:0}
+h1{letter-spacing:-.6px;font-size:27px}
+h2{font-size:20px}h3{font-size:16px}
+[hidden]{display:none!important}
+.flex,header,.brand,nav,.title,.tools,footer{display:flex;align-items:center;gap:10px}
+header,.title,footer,.spread{justify-content:space-between}
+header,main{max-width:1480px;width:calc(100% - 56px);margin:0 auto}
+header{margin-top:18px;background:white;border:1px solid var(--line);height:62px;border-radius:14px;padding:0 18px;display:grid;grid-template-columns:1fr auto 1fr}
+.brand{font-size:18px;font-weight:700;letter-spacing:-.35px}
+nav{height:100%;gap:24px}
+nav button{height:100%;border-radius:0;padding:3px 5px 0;border-bottom:3px solid transparent;font-size:15px}
+nav button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+#demo{justify-self:end;font-size:13px;color:#70645b;padding:6px}
+#demo:before{content:"";display:inline-block;width:7px;height:7px;background:#ca6937;border-radius:50%;margin:0 8px 1px}
+.title{margin:23px 2px 18px}
+.panel{background:white;border:1px solid var(--line);border-radius:20px;overflow:hidden}
+#map{max-width:1250px}
+#map .title{margin-top:clamp(24px,5vh,52px)}
+.lane{display:grid;grid-template-columns:1.05fr 42px 1.23fr 42px 1.16fr 42px 1.15fr;align-items:center;padding:clamp(20px,3.6vh,42px) 3%;border-bottom:1px solid var(--line)}
+.lane:last-child{border:none}
+.lane h3{font-size:17px;margin-bottom:5px}
+.lane p{color:#786d66;font-size:13px}
+.lane i{height:1px;background:#bbaca2;margin:0 9px;position:relative}
+.lane i:after{content:"";position:absolute;right:0;top:-3px;width:6px;height:6px;border:solid #bbaca2;border-width:1px 1px 0 0;transform:rotate(45deg)}
+.node{padding:16px 8px;border-radius:13px;background:#f7f4f0;text-align:center}
+.node b{display:block;font-size:15px;margin-bottom:3px}
+.auto{background:#eaf5f0;color:var(--green)}
+.human{background:var(--light);color:#903d1e}
+.lane button{background:transparent;text-align:left;padding:8px 0;border-radius:0}
+.lane button:hover h3{color:var(--accent)}
+.lane button h3:after{content:" ↗";color:var(--accent);font-size:14px}
+#map footer{padding:22px 4px}
+.legend{display:flex;gap:24px;font-size:13px;color:#655953}
+.legend span:before{content:"";display:inline-block;background:#d16a3d;border-radius:3px;width:10px;height:10px;margin-right:7px}
+.legend span+span:before{background:#46866d}
+</style>
+<header>
+<div class="brand"><svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#bc5026"/><path d="M10 9v18M26 9v18M10 18h8" fill="none" stroke="white" stroke-width="3.8"/><circle cx="21" cy="18" r="2.5" fill="#ffd6ad"/></svg>HECI Team</div>
+<nav><button id="flowTab" aria-pressed="true">人员流程图</button><button id="listTab" aria-pressed="false">花名册原型</button></nav>
+<button id="demo">模拟数据 · 2026-12-14　⌄</button>
+</header>
+<main id="map">
+<div class="title"><h1>人员管理流程</h1><button class="primary" data-open="list">打开花名册　→</button></div>
+<div class="panel">
+<div class="lane">
+<button data-open="cross"><h3>自然跨月</h3><p>试看 11 月末至 12 月初</p></button>
+<i></i><div class="node"><b>11 月 30 日</b>100 人中 2 人已离职</div>
+<i></i><div class="node auto"><b>按生效日计算</b>在岗 98 人</div>
+<i></i><div class="node auto"><b>12 月 1 日仍在岗 98 人</b>无需建册或确认</div>
+</div>
+<div class="lane">
+<button data-open="hire"><h3>新员工入职</h3><p>试办入职登记</p></button>
+<i></i><div class="node human"><b>录入基本资料</b>单人登记或 Excel 导入</div>
+<i></i><div class="node auto"><b>核对工号与日期</b>重复或缺项时提示</div>
+<i></i><div class="node auto"><b>入职日计入在岗</b>提前登记的列为待生效</div>
+</div>
+<div class="lane">
+<button data-open="person"><h3>在岗人员异动</h3><p>试办林悦的调岗</p></button>
+<i></i><div class="node human"><b>找到员工</b>调岗、调薪或离职</div>
+<i></i><div class="node human"><b>填写变化与生效日</b>只填变动的内容</div>
+<i></i><div class="node auto"><b>到期更新档案</b>内部调岗不改变总人数</div>
+</div>
+<div class="lane">
+<button data-open="history"><h3>历史核对</h3><p>回看 11 月名单</p></button>
+<i></i><div class="node human"><b>选择历史日期</b>按需查询</div>
+<i></i><div class="node auto"><b>还原当天名单</b>保留原部门和岗位</div>
+<i></i><div class="node human"><b>点击人数查看明细</b>打开员工查看变动记录</div>
+</div>
+</div>
+<footer><div class="legend"><span>HR 办理</span><span>系统自动</span></div><small>仅供桌面评审，刷新后恢复模拟数据</small></footer>
+</main>
+<style>
+#stats{display:flex;border-bottom:1px solid var(--line)}
+#stats button{flex:1;border-radius:0;padding:16px 12px;display:flex;align-items:center;justify-content:center;gap:14px;color:#70635a}
+#stats button[aria-pressed=true]{background:#fff5ed;color:#a44220;box-shadow:inset 0 -3px #bd5026}
+#stats strong{font-size:26px;line-height:1.3;color:var(--ink)}
+#stats [aria-pressed=true] strong{color:inherit}
+.tools, #list footer{padding:16px 24px}
+input,select{border:1px solid #ded5ce;background:white;padding:8px 12px;border-radius:10px;height:40px;min-width:0}
+select{padding-right:24px}
+#q{width:255px}
+#list table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap;table-layout:fixed}
+th,td{padding:9px 12px;border-bottom:1px solid #f1ece7;overflow:hidden;text-overflow:ellipsis}
+th{background:#f8f5f2;font-size:13px;color:#756a61;font-weight:500}
+th:first-child,td:first-child{padding-left:25px;width:17%}
+th:last-child,td:last-child{text-align:right;padding-right:20px;width:10%}
+th:nth-child(2){width:12%}th:nth-child(6){width:21%}
+tbody tr[data-id]{cursor:pointer}
+tbody tr[data-id]:hover{background:#fffbf6}
+.name{font-weight:600;display:flex;align-items:center;gap:10px;padding:0}
+.avatar{display:grid;place-items:center;height:32px;width:32px;background:#f6e4d6;color:#9a4621;border-radius:50%;font-weight:500;font-size:14px;flex-shrink:0}
+.a1{background:#dff1ed;color:#306757}.a2{background:#ebeaf7;color:#60538b}.a3{background:#e2ecf6;color:#416589}
+.label{padding:3px 9px;border-radius:8px;color:var(--green);background:#eaf5f0;font-size:12px;white-space:nowrap}
+.warn{color:#945415;background:#fff1d9}.left{color:#934744;background:#faeae6}
+#list footer{padding-block:10px}
+#list footer button{padding:5px 10px}
+#hint{margin-left:auto}
+dialog{width:465px;padding:25px;border:none;border-radius:20px;max-height:90vh;color:inherit;overscroll-behavior:contain}
+dialog::backdrop{background:rgba(36,27,20,.30)}
+dialog.side{margin:0 0 0 auto;height:100vh;max-height:100vh;border-radius:20px 0 0 20px;padding:28px;width:460px}
+dialog.wide{width:690px}
+dialog .spread{margin-bottom:20px}
+dialog .close{font-size:22px;padding:1px 10px}
+dialog form{display:grid;gap:16px}
+dialog label{display:grid;gap:6px}
+dialog form :is(input,select){width:100%}
+dialog footer{margin-top:10px;justify-content:flex-end}
+dialog .error{color:#a03924}
+dialog .error:empty{display:none}
+dialog section{display:grid;gap:12px;padding:18px 0;border-block:1px solid var(--line);margin:16px 0 22px}
+.info{display:flex;align-items:center;justify-content:space-between;gap:14px;overflow-wrap:anywhere}
+.event{padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.event p{margin-top:6px;color:#6d6157}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:12px 22px;border-radius:14px;background:#37332f;color:white}
+#preview{max-height:310px;overflow:auto}
+#preview table{border-collapse:collapse;width:100%;font-size:13px}
+#preview td{white-space:normal;overflow-wrap:anywhere;padding:9px 4px;width:auto;text-align:left}
+#preview th{padding:6px 4px;width:auto;text-align:left}
+@media(max-height:820px){.lane{padding-block:20px}header{margin-top:12px;height:54px}.title,#map .title{margin:15px 0}#stats button{padding:11px}.tools{padding:12px 20px}td{padding-block:6px}}
+</style>
+<main id="list" hidden>
+<div class="title"><div class="flex"><h1>员工花名册</h1><span id="asof"></span></div>
+<div class="flex"><button id="history" class="text">查历史</button><button id="import" class="border">导入 Excel</button><button id="hire" class="primary">＋ 登记入职</button></div></div>
+<div class="panel"><div id="stats"></div>
+<div class="tools"><input type="search" id="q" aria-label="搜索员工" placeholder="搜索姓名、工号或岗位"><select id="dept" aria-label="部门"></select><span id="hint" class="muted"></span></div>
+<table><thead><tr><th>姓名</th><th>工号</th><th>部门</th><th>岗位</th><th id="dateTitle">入职日期</th><th id="eventTitle">最近变动</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table>
+<footer><small id="total"></small><div class="flex"><button class="border" id="prev">上一页</button><span id="pages"></span><button class="border" id="next">下一页</button></div></footer></div>
+</main>
+<dialog id="dlg"></dialog><div hidden role="status" id="toast"></div>
+<script>
+const $=id=>document.getElementById(id),dlg=$('dlg')
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const departments=['销售部','品牌市场部','产品部','电商运营部','研发部','财务部','人力资源部','设计部','客服部','行政部']
+const jobs=['客户经理','品牌策划','产品经理','店铺运营','研发工程师','会计','招聘专员','视觉设计师','客服专员','行政专员']
+const options=(d='')=>departments.map(x=>'<option '+(x===d?'selected':'')+'>'+x+'</option>').join('')
+$('dept').innerHTML='<option value="">全部部门</option>'+options()
+let today='2026-12-14',past='',tab='在岗',page=1,timer
+const first='2026-11-01',unlocked='2026-12-01',perPage=innerHeight<820?8:10
+const pad=n=>String(n).padStart(2,'0')
+const at=()=>past||today
+const money=n=>n?'¥'+Number(n).toLocaleString('zh-CN'):'未登记'
+const employees=[]
+function add(id,name,dept,job,date,pay,source='手动登记'){
+  employees.push({id,name,events:[{kind:'入职',date,dept,job,pay,reason:source}]})
+}
+const surnames='林陈周王李张刘许杨徐黄赵吴何孙郑方蒋陆沈'
+const names=['悦','子涵','一帆','晓彤','明远','思雨','嘉言','亦辰','清妍','文博','可心','泽安','佳宁','昕然','天宇','知夏','新月','宇航','雨晴','梓轩']
+for(let i=0;i<102;i++){
+ const d=i<15?0:1+(i-15)%9
+ const name=surnames[i%20]+names[(i+Math.floor(i/20)*3)%20]
+ const date=i<100?(2020+i%6)+'-'+pad(1+i%12)+'-'+pad(1+i%27):i===100?'2026-12-03':'2026-12-10'
+ add('H'+(1001+i),name,departments[d],jobs[d],date,9000+i%9*1000,'模拟档案')
+}
+;[98,99,96,97].forEach((idx,j)=>employees[idx].events.push({kind:'离职',date:['2026-11-08','2026-11-23','2026-12-02','2026-12-09'][j]}))
+employees[1].events.push({kind:'调岗',date:'2026-12-07',dept:'品牌市场部',job:'市场专员'})
+employees[2].events.push({kind:'调薪',date:'2026-12-11',pay:12500})
+employees[3].events.push({kind:'调岗',date:'2026-12-21',dept:'产品部',job:'产品专员'})
+function state(p,date){
+ const events=p.events.filter(e=>e.date<=date)
+ const current=Object.assign({},...events)
+ return {p,events,dept:current.dept,job:current.job,pay:current.pay,active:events.length>0&&current.kind!=='离职',next:p.events.find(e=>e.date>date)}
+}
+function toast(msg){
+ clearTimeout(timer);$('toast').textContent=msg;$('toast').hidden=false
+ timer=setTimeout(()=>$('toast').hidden=true,3500)
+}
+function badge(kind,cls=''){return '<span class="label '+cls+'">'+kind+'</span>'}
+function avatar(p){return '<span class="avatar a'+(employees.indexOf(p)%4)+'">'+esc(p.name[0])+'</span>'}
+function render(){
+ const date=at(),month=date.slice(0,7),group=$('dept').value,query=$('q').value.trim().toLowerCase()
+ $('demo').textContent='模拟数据 · '+today+'　⌄'
+ $('asof').innerHTML=past?badge(date+' · 只读','warn'):''
+ $('history').textContent=past?'返回当前':'查历史'
+ $('hire').hidden=$('import').hidden=!!past
+ const filters=['在岗','入职','调岗','离职',...(past?[]:['待生效'])]
+ const sets=Object.fromEntries(filters.map(k=>[k,[]]))
+ for(const p of employees){
+   const s=state(p,date)
+   if(s.active)sets['在岗'].push({...s,event:past?s.events.at(-1):s.next||s.events.at(-1)})
+   if(!past&&s.next)sets['待生效'].push({...state(p,s.next.date),event:s.next})
+   for(const kind of ['入职','调岗','离职']){
+     const e=s.events.findLast(e=>e.kind===kind&&e.date.startsWith(month))
+     if(e)sets[kind].push({...state(p,e.date),event:e})
+   }
+ }
+ for(const k of filters)sets[k]=sets[k].filter(s=>(!group||s.dept===group)&&[s.p.id,s.p.name,s.job].some(x=>x.toLowerCase().includes(query)))
+ $('stats').innerHTML=filters.map(k=>'<button data-tab="'+k+'" aria-pressed="'+(k===tab)+'">'+(['在岗','待生效'].includes(k)?k:(past?Number(month.slice(5))+'月':'本月')+k)+'<strong>'+sets[k].length+'</strong></button>').join('')
+ const data=sets[tab]
+ if(tab!=='在岗')data.sort((a,b)=>(tab==='待生效'?1:-1)*a.event.date.localeCompare(b.event.date))
+ const pages=Math.max(1,Math.ceil(data.length/perPage))
+ page=Math.min(page,pages)
+ $('pages').textContent=page+' / '+pages
+ $('prev').disabled=page===1;$('next').disabled=page===pages
+ $('total').textContent='共 '+data.length+' 人'
+ $('hint').textContent=tab==='待生效'?'按计划生效日排序':(tab==='在岗'?'':'截至 '+date+' · 按员工去重')
+ $('dateTitle').textContent=tab==='入职'?'登记来源':'入职日期'
+ $('eventTitle').textContent=tab==='在岗'?'近期变动':'变动日期'
+ $('rows').innerHTML=data.slice((page-1)*perPage,page*perPage).map(s=>{
+   const e=s.event,p=s.p,future=e.date>date
+   const recent=tab!=='在岗'||future||e.date.startsWith(month)
+   const status=future?badge(e.kind+'待生效','warn'):e.kind==='离职'?badge('已离职','left'):badge(e.kind)
+   return '<tr data-id="'+esc(p.id)+'"><td><button class="name">'+avatar(p)+esc(p.name)+'</button></td><td class="muted">'+esc(p.id)+'</td><td>'+esc(s.dept)+'</td><td>'+esc(s.job)+'</td><td>'+(tab==='入职'?esc(e.reason):p.events[0].date)+'</td><td>'+(recent?status+'　<small>'+e.date+'</small>':'<small>—</small>')+'</td><td><button class="text">'+(!past&&state(p,today).active?'办理异动':'查看详情')+'</button></td></tr>'
+ }).join('')||'<tr><td colspan="7" style="text-align:center;padding:52px;color:#786d66">'+(group||query?'没有匹配的员工':'暂无'+tab+'人员')+'</td></tr>'
+}
+function roster(date='',kind='在岗'){
+ past=date;tab=kind;page=1;$('dept').value='';$('q').value=''
+ $('map').hidden=true;$('list').hidden=false;$('flowTab').setAttribute('aria-pressed',false);$('listTab').setAttribute('aria-pressed',true);render()
+}
+$('stats').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;page=1;render()}}
+$('q').oninput=$('dept').onchange=()=>{page=1;render()}
+$('prev').onclick=()=>{page--;render()}
+$('next').onclick=()=>{page++;render()}
+$('rows').onclick=e=>{const tr=e.target.closest('[data-id]');if(tr)detail(employees.find(p=>p.id===tr.dataset.id))}
+function openBox(title,content,cls=''){
+ dlg.className=cls
+ dlg.innerHTML='<div class="flex spread"><h2 style="overflow-wrap:anywhere">'+esc(title)+'</h2><button class="close" aria-label="关闭">×</button></div>'+content
+ dlg.querySelector('.close').onclick=()=>dlg.close()
+ if(!dlg.open)dlg.showModal()
+}
+function form(title,body,submit,save,back=()=>dlg.close(),cls='side'){
+ openBox(title,'<form>'+body+'<div class="error" role="alert"></div><footer><button type="button" class="border">取消</button><button class="primary">'+submit+'</button></footer></form>',cls)
+ const el=dlg.querySelector('form')
+ el.querySelector('footer .border').onclick=back
+ el.onsubmit=e=>{
+  e.preventDefault()
+  const values=Object.fromEntries([...new FormData(el)].map(([k,v])=>[k,v.trim()]))
+  const error=save(values)
+  if(error)el.querySelector('.error').textContent=error
+ }
+}
+const input=(label,name,type='text',attrs='')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" required '+attrs+'></label>'
+const department=d=>'<label>部门<select required name="dept">'+(d?'':'<option value="">请选择部门</option>')+options(d)+'</select></label>'
+const eff=(min=unlocked,label='生效日期')=>input(label,'date','date','min="'+min+'" value="'+today+'"')
+const info=(label,value)=>'<div class="info"><small>'+label+'</small><span>'+esc(value)+'</span></div>'
+function detail(p){
+ const s=state(p,at()),can=!past&&s.active
+ const label=s.active?'在岗':s.events.length?'已离职':'待入职'
+ const history=(past?s.events:p.events).map((e,i)=>{
+  const future=e.date>today,old=state({...p,events:p.events.slice(0,i)},e.date)
+  const note=e.kind==='调岗'?old.dept+' · '+old.job+' → '+e.dept+' · '+e.job:e.kind==='调薪'?money(old.pay)+' → '+money(e.pay):e.kind==='离职'?'从当日起不计在岗':e.dept+' · '+e.job
+  return '<div class="event"><div class="info"><b>'+e.date+'　'+e.kind+'</b>'+(future?badge('待生效','warn'):'')+'</div><p>'+esc(note)+'</p>'+(e.reason?'<small>'+esc(e.reason)+'</small>':'')+(future&&i===p.events.length-1?'<button class="text" id="undo">撤销计划</button>':'')+'</div>'
+ }).reverse().join('')
+ openBox(p.name,'<div class="flex">'+avatar(p)+esc(p.id)+badge(label,s.active?'':'warn')+'</div><section>'+info(s.events.length?'部门':'拟入职部门',s.dept||s.next.dept)+info('岗位',s.job||s.next.job)+info('入职日期',p.events[0].date)+info('月薪',money(s.pay))+'</section>'+
+ (can?'<div class="flex">'+['调岗','调薪','离职'].map(k=>'<button class="border" data-kind="'+k+'">'+k+'</button>').join('')+'</div>':'')+
+ '<h3 style="margin-top:26px">'+(past?'截至 '+past+' 的记录':'人员记录')+'</h3>'+history,'side')
+ dlg.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>move(p,b.dataset.kind))
+ if($('undo'))$('undo').onclick=()=>{
+  const e=p.events.at(-1)
+  form('撤销'+e.kind+'计划','<p>'+esc(p.name)+' · '+e.date+'</p>','确认撤销',()=>{
+   if(e.kind==='入职')employees.splice(employees.indexOf(p),1)
+   else p.events.pop()
+   dlg.close();render();toast('已撤销'+e.kind+'计划')
+  },()=>detail(p),'')
+ }
+}
+function move(p,kind){
+ const s=state(p,today)
+ let body='<p>'+esc(p.name)+'　'+esc(s.dept)+' · '+esc(s.job)+'</p>'
+ if(kind==='调岗')body+=department(s.dept)+input('岗位','job','text','maxlength="40" value="'+esc(s.job)+'"')
+ if(kind==='调薪')body+=info('当前月薪',money(s.pay))+input('调整后月薪（元）','pay','number','min="0.01" step="0.01" max="99999999"')
+ if(kind==='离职')body+='<p class="muted">从离职生效日当天起不再计入在岗，历史记录保留。</p>'
+ if(s.next)body+='<p class="muted">已有 '+s.next.date+' 的'+s.next.kind+'计划，可返回档案查看。</p>'
+ const min=[unlocked,p.events[0].date].sort().at(-1)
+ body+=eff(min)+'<label>原因（选填）<input name="reason" maxlength="80"></label>'
+ form(p.name+' · '+kind,body,'确认'+kind,v=>{
+  if(kind==='调岗'&&(!v.job||v.dept===s.dept&&v.job===s.job))return '请变更部门或岗位。'
+  if(kind==='调薪'&&Number(v.pay)===Number(s.pay))return '新月薪和当前月薪相同。'
+  if(v.date>today&&s.next)return '请先处理已有的待生效计划。'
+  if(v.date<s.events.at(-1).date)return '已有更晚的生效记录，请先核对人员记录。'
+  if(kind==='离职'&&s.next)return '请先撤销未生效的计划。'
+  if(kind==='离职'&&v.date===p.events[0].date)return '离职生效日应晚于入职日。'
+  if(v.pay)v.pay=Number(v.pay)
+  p.events.push({...v,kind});p.events.sort((a,b)=>a.date.localeCompare(b.date))
+  dlg.close();render();toast(p.name+' · '+kind+(v.date>today?'将于 '+v.date+' 生效':'已生效'))
+ },()=>detail(p))
+}
+function validate(v){
+ if(!v.name||!v.job||!v.id)return '请填写姓名、工号和岗位'
+ if(!departments.includes(v.dept))return '部门不在演示范围内'
+ if(employees.some(p=>p.id.toUpperCase()===v.id.toUpperCase()))return '工号已存在'
+ if(!/^\d{4}-\d\d-\d\d$/.test(v.date)||isNaN(Date.parse(v.date))||new Date(v.date).toISOString().slice(0,10)!==v.date)return '请使用有效日期，如 2026-12-14'
+ if(v.date<unlocked)return '11 月已关账，请核对入职日期'
+}
+function hire(){
+ form('登记入职',input('姓名','name','text','maxlength="30"')+input('工号','id','text','maxlength="30"')+department($('dept').value)+input('岗位','job','text','maxlength="40"')+eff(unlocked,'入职日期'),'确认登记',v=>{
+  const error=validate(v)
+  if(error)return error
+  add(v.id,v.name,v.dept,v.job,v.date)
+  dlg.close();roster('',v.date>today?'待生效':'在岗');$('q').value=v.id;render()
+  toast(v.name+(v.date>today?' · 将于 '+v.date+' 入职':' · 已登记入职'))
+ })
+}
+function historyView(){
+ if(past){roster();return}
+ const previous=new Date(new Date(today.slice(0,7)+'-01').getTime()-86400000).toISOString().slice(0,10)
+ form('历史花名册',input('查看哪一天的名单','date','date','value="'+previous+'" min="'+first+'" max="'+today+'"'),'查看名单',v=>{dlg.close();roster(v.date)},undefined,'')
+}
+function demo(){
+ form('演示设置','<p class="muted">改变模拟日期可验证异动生效和跨月。刷新页面会清空本次操作。</p>'+
+ input('模拟今天','date','date','min="2026-12-14" value="'+today+'"')+
+ '<div class="flex"><button type="button" id="advance" class="border">下月 1 日</button><button type="button" class="text" id="reset">重置演示</button></div>','应用日期',v=>{today=v.date;dlg.close();roster()},undefined,'')
+ $('advance').onclick=()=>{
+  const date=dlg.querySelector('input')
+  const d=new Date((date.value||today).slice(0,7)+'-01')
+  d.setUTCMonth(d.getUTCMonth()+1);date.value=d.toISOString().slice(0,10)
+ }
+ $('reset').onclick=()=>location.reload()
+}
+$('demo').onclick=demo;$('history').onclick=historyView;$('hire').onclick=hire
+$('flowTab').onclick=()=>{$('map').hidden=false;$('list').hidden=true;$('flowTab').setAttribute('aria-pressed',true);$('listTab').setAttribute('aria-pressed',false)}
+$('listTab').onclick=()=>roster()
+$('map').onclick=e=>{
+ const action=e.target.closest('[data-open]')?.dataset.open
+ if(!action)return
+ roster(action==='history'?'2026-11-30':'')
+ if(action==='hire')hire()
+ if(action==='person')detail(employees[0])
+ if(action==='cross'){
+  const count=date=>employees.filter(p=>state(p,date).active).length
+  openBox('跨月核对','<section>'+['2026-11-30','2026-12-01'].map(d=>'<div class="info">'+d+'<button class="text" data-date="'+d+'">在岗 '+count(d)+' 人　→</button></div>').join('')+'</section><p>未发生异动的员工直接延续，无需手动建册。</p>')
+  dlg.querySelectorAll('[data-date]').forEach(b=>b.onclick=()=>{dlg.close();roster(b.dataset.date)})
+ }
+}
+</script>
+<script>
+// 只读演示模板中的首个工作表，不执行公式。
+async function readSheet(file){
+ const fail=()=>{throw Error('请按示例填写 .xlsx 文件，使用第一张工作表。')}
+ if(!file.name.toLowerCase().endsWith('.xlsx')||file.size>3000000)fail()
+ const bytes=await file.arrayBuffer(),view=new DataView(bytes)
+ const u16=i=>view.getUint16(i,true),u32=i=>view.getUint32(i,true),decoder=new TextDecoder()
+ let end=bytes.byteLength-22
+ while(end>=0&&u32(end)!==0x06054b50)end--
+ if(end<0)fail()
+ const parts=new Map()
+ let pos=u32(end+16)
+ for(let i=0;i<u16(end+10);i++){
+  if(u32(pos)!==0x02014b50)fail()
+  const name=decoder.decode(bytes.slice(pos+46,pos+46+u16(pos+28)))
+  parts.set(name,pos)
+  pos+=46+u16(pos+28)+u16(pos+30)+u16(pos+32)
+ }
+ async function xml(name){
+  const i=parts.get(name)
+  if(i===undefined||u32(i+24)>6000000)fail()
+  const local=u32(i+42),start=local+30+u16(local+26)+u16(local+28)
+  let stream=new Blob([bytes.slice(start,start+u32(i+20))]).stream()
+  if(u16(i+10)===8)stream=stream.pipeThrough(new DecompressionStream('deflate-raw'))
+  else if(u16(i+10)!==0)fail()
+  const reader=stream.getReader(),chunks=[]
+  let size=0
+  while(true){
+   const {done,value}=await reader.read()
+   if(done)break
+   size+=value.length
+   if(size>u32(i+24))fail()
+   chunks.push(value)
+  }
+  const text=await new Blob(chunks).text()
+  if(text.includes('<!DOCTYPE'))fail()
+  return new DOMParser().parseFromString(text,'application/xml')
+ }
+ const [sheet,shared]=await Promise.all([xml('xl/worksheets/sheet1.xml'),parts.has('xl/sharedStrings.xml')?xml('xl/sharedStrings.xml'):null])
+ const strings=shared?[...shared.querySelectorAll('si')].map(c=>c.textContent):[]
+ const records=[]
+ for(const row of sheet.querySelectorAll('row')){
+  const cells={}
+  for(const c of row.querySelectorAll('c')){
+   if(c.querySelector('f'))fail()
+   const col=c.getAttribute('r').replace(/\d/g,'')
+   const val=c.querySelector('v')?.textContent??c.querySelector('is')?.textContent??''
+   cells[col]=(c.getAttribute('t')==='s'?strings[Number(val)]:val).trim()
+  }
+  const values=['A','B','C','D','E'].map(k=>cells[k]||'')
+  if(!values.some(Boolean))continue
+  if(!records.length&&values.join(',')==='工号,姓名,部门,岗位,入职日期'){records.push(null);continue}
+  if(!records.length)fail()
+  const [id,name,dept,job,date]=values
+  records.push({id,name,dept,job,date:/^\d{5}$/.test(date)?new Date((Number(date)-25569)*86400000).toISOString().slice(0,10):date,row:row.getAttribute('r')})
+ }
+ if(records.length<2)fail()
+ return records.slice(1)
+}
+$('import').onclick=()=>{
+ openBox('批量登记入职','<p>按示例填写工号、姓名、部门、岗位和入职日期。请使用模拟资料。</p><section><a class="text" href="入职示例.xlsx" download>下载 Excel 示例 ↓</a><input id="upload" type="file" accept=".xlsx" aria-label="选择 Excel 文件"></section><div id="preview" aria-live="polite"></div><footer><button class="primary" disabled id="apply">确认导入</button></footer>','wide')
+ const upload=$('upload'),preview=$('preview'),apply=$('apply')
+ upload.onchange=async()=>{
+  const file=upload.files[0]
+  apply.disabled=true;preview.textContent=''
+  if(!file)return
+  upload.disabled=true
+  try{
+   const rows=await readSheet(file),seen=new Set()
+   const table=rows.map(v=>{
+    const key=v.id.toUpperCase()
+    v.error=validate(v)||(seen.has(key)?'表内工号重复':'')
+    seen.add(key)
+    return '<tr>'+[v.row,v.id,v.name,v.dept,v.job,v.date].map(x=>'<td>'+esc(x)+'</td>').join('')+'<td class="'+(v.error?'error':'')+'">'+(v.error||'通过')+'</td></tr>'
+   }).join('')
+   preview.innerHTML='<table><thead><tr><th>行</th><th>工号</th><th>姓名</th><th>部门</th><th>岗位</th><th>入职日期</th><th>核对</th></tr></thead><tbody>'+table+'</tbody></table>'
+   if(rows.some(v=>v.error)){apply.textContent='请修正后重选文件';return}
+   apply.disabled=false;apply.textContent='确认导入 '+rows.length+' 人'
+   apply.onclick=()=>{
+    for(const v of rows)add(v.id,v.name,v.dept,v.job,v.date,undefined,'Excel 导入')
+    const later=rows.filter(v=>v.date>today).length
+    dlg.close();roster('',later===rows.length?'待生效':'入职')
+    if(rows.some(v=>v.date<today.slice(0,7)+'-01'))roster()
+    toast('已导入 '+rows.length+' 人，待生效 '+later+' 人')
+   }
+  }catch{preview.textContent='文件无法读取。请按示例填写第一张工作表，保留表头，使用数值代替公式。'}
+  finally{upload.disabled=false}
+ }
+}
+if(location.hash==='#roster')roster()
+</script>
+</html>

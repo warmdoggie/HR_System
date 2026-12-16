@@ -21,6 +21,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from . import employee_profiles as profiles
 from .company_scope import current_company_id
 from .models import Employee, ImportBatch, Period
+from .workbook_styles import add_fill_instructions, mark_columns
 
 
 HEADERS = ['人员编号（勿改）', '部门（参考）', '岗位（参考）'] + [
@@ -82,6 +83,7 @@ def download(request):
         ['首次建档', '在人员维护的待建档名单中完善资料；本表不新增人员，不包含完整身份证号。'],
     ]:
         guide.append(row)
+    add_fill_instructions(guide)
     marker = book.create_sheet('_校验')
     marker.cell(1, 1, signing.dumps(dict(batch=batch.pk, company=current_company_id()), salt='employee-export'))
     marker.sheet_state = 'hidden'
@@ -96,6 +98,7 @@ def download(request):
                     cell.data_type = 's'
                     cell.number_format = '@'
     guide.column_dimensions['B'].width = 95
+    mark_columns(sheet, reference=HEADERS[:3])
     output = BytesIO()
     book.save(output)
     response = HttpResponse(output.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

@@ -92,13 +92,37 @@ class BudgetDashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'workforce/budgets.html')
 
+    def test_online_edit_keeps_previous_version_and_round_trips_to_download(self):
+        import io
+        from openpyxl import load_workbook
+        self.save_budgets()
+        group, _ = self.groups[0]
+        url = f'/budgets/edit/?month=2026-11&group={group.pk}'
+        response = self.client.get(url)
+        self.assertContains(response, '设计师')
+        token = response.context['edit_token']
+        values = ['设计师', 'P2', '1', '1', '9000', '10000', '0.2', '1500', '0']
+        post = {f'r0_{i}': value for i, value in enumerate(values)}
+        post.update(token=token, version='V2')
+        self.assertEqual(self.client.post(url, post).status_code, 302)
+        versions = PersonnelBudgetVersion.objects.filter(department=group).order_by('pk')
+        self.assertEqual([r.rows[0]['福利预算'] for r in versions], ['0', '1500'])
+        self.assertContains(self.client.post(url, dict(post, version='V3')), '已变化')
+        self.assertEqual(versions.count(), 2)
+        self.assertEqual(self.client.get('/budgets/?month=2026-11').context['budget_total'], 822300)
+        self.assertEqual(self.client.get('/?month=2026-11').context['operations']['annual_budget'], 822300)
+        xlsx = self.client.get('/planning-upload/staffing_budget/?month=2026-11&source=budgets&download=1')
+        sheet = load_workbook(io.BytesIO(xlsx.content)).active
+        row = next(r for r in list(sheet.values)[2:] if r[15] == str(group.pk))
+        self.assertEqual((row[6], row[13]), ('设计师', 1500))
+
     def test_approved_scope_form_and_execution_links_keep_approved_destination(self):
         response = self.client.get('/budgets/?month=2026-11&view=approved')
         self.assertContains(response, 'name="view" value="approved"')
         response = self.client.get('/?month=2026-11')
-        self.assertContains(response, 'view=approved">查看预算执行')
+        self.assertContains(response, 'dimension=time">月度对账')
         response = self.client.get('/budgets/simulation/?month=2026-11', follow=True)
-        self.assertContains(response, 'view=approved">批准预算记录')
+        self.assertContains(response, 'view=approved">月度批准预算')
 
     def test_changing_division_does_not_keep_an_invisible_business_group_filter(self):
         department, _ = self.groups[0]

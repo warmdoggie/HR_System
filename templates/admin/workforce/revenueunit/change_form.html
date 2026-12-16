@@ -1,0 +1,20 @@
+{% extends 'admin/change_form.html' %}
+{% load static admin_urls %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'workforce/revenue-unit-form.css' %}">{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content_subtitle %}{% endblock %}
+{% block object-tools %}{% endblock %}
+{% block content %}
+<section class="revenue-unit-page" aria-labelledby="revenue-unit-title">
+  {% if not is_popup %}
+  <a class="revenue-unit-back" href="{% url 'admin:workforce_revenueunit_changelist' %}"><span aria-hidden="true">←</span> 目标团队与业务组</a>
+  {% endif %}
+  <div class="revenue-unit-heading">
+    <h1 id="revenue-unit-title">{% if add %}新建目标团队或业务组{% elif original.is_team %}编辑目标团队{% else %}编辑目标业务组{% endif %}</h1>
+    {% if change and not is_popup and has_view_permission %}<a class="revenue-unit-history" href="{% url opts|admin_urlname:'history' original.pk|admin_urlquote %}">修改记录</a>{% endif %}
+  </div>
+  {{ block.super }}
+</section>
+{% if not is_popup %}{% include 'workforce/revenue_setup.html' %}{% endif %}
+{% endblock %}

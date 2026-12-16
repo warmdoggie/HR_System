@@ -1,0 +1,9 @@
+.budget-editor { max-width: 1300px; margin: 1.5rem auto; }
+.budget-editor h1 { margin: .75rem 0; }
+.budget-picker { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.budget-picker select { max-width: 100%; }
+.budget-edit-form { margin-top: 1rem; }
+.budget-edit-form .table-wrap { margin: 1.25rem 0; overflow-x: auto; }
+.budget-edit-form td { padding: .35rem; }
+.budget-edit-form td input { width: 100%; min-width: 6rem; box-sizing: border-box; }
+.budget-edit-form td:first-child input { min-width: 10rem; }

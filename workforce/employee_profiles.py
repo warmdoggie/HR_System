@@ -8,10 +8,11 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import F, OuterRef, Prefetch, Q, Subquery
+from django.db.models import F, OuterRef, Prefetch, Q, Subquery, Value
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -238,13 +239,13 @@ def save_profile(user, data, employee_id=None, member_id=None, *, baseline=None,
         employee = Employee()
     identity = data.get('identity_number', '')
     fingerprint, tail = identity_parts(identity) if identity else (employee.identity_hash or (member.identity_hash if member else ''), employee.identity_tail or (member.identity_tail if member else ''))
-    if not fingerprint:
+    if not fingerprint and not employee.pk:
         raise ValidationError('请填写身份证号，用于确认同一员工并关联名单。')
     if employee.identity_hash and fingerprint != employee.identity_hash:
         raise ValidationError('不能通过修改档案更换员工身份，请先核对已有记录。')
     if member and member.identity_hash and fingerprint != member.identity_hash:
         raise ValidationError('身份证号与名单已有记录不一致，请先核对身份。')
-    if Employee.objects.filter(identity_hash=fingerprint).exclude(pk=employee.pk).exists():
+    if fingerprint and Employee.objects.filter(identity_hash=fingerprint).exclude(pk=employee.pk).exists():
         raise ValidationError('该身份证号已有档案，请核对后使用已有档案。')
     if data.get('number') and Employee.objects.filter(number=data['number']).exclude(pk=employee.pk).exists():
         raise ValidationError('该工号已有档案，不能覆盖其他员工。')
@@ -262,14 +263,22 @@ def save_profile(user, data, employee_id=None, member_id=None, *, baseline=None,
     employee.updated_at = timezone.now()
     employee.full_clean()
     employee.save()
-    candidates = scoped_members(user).filter(Q(employee=employee) | Q(employee__isnull=True, identity_hash=fingerprint, name=employee.name) | (Q(pk=member.pk) if member else Q(pk__in=[])))
+    related = Q(employee=employee)
+    if fingerprint:
+        related |= Q(employee__isnull=True, identity_hash=fingerprint, name=employee.name)
+    if member:
+        related |= Q(pk=member.pk)
+    candidates = scoped_members(user).filter(related)
     linked = []
     updated_rosters = {}
     current_month = timezone.localdate().replace(day=1)
     for row in candidates.select_for_update(of=('self',)).order_by('pk'):
         before = (row.employee_id, row.identity_hash, row.identity_tail, row.name, row.employee_number)
         if row.employee_id is None:
-            if StaffingMember.objects.filter(roster__period_id=row.roster.period_id).exclude(pk=row.pk).filter(Q(employee=employee) | Q(identity_hash=fingerprint)).exists():
+            same_identity = Q(employee=employee)
+            if fingerprint:
+                same_identity |= Q(identity_hash=fingerprint)
+            if StaffingMember.objects.filter(roster__period_id=row.roster.period_id).exclude(pk=row.pk).filter(same_identity).exists():
                 if member and row.pk == member.pk:
                     raise ValidationError('该员工当月已有其他人员记录，请先核对重复名单。')
                 continue
@@ -281,6 +290,8 @@ def save_profile(user, data, employee_id=None, member_id=None, *, baseline=None,
         current_roster = open_roster and row.roster.period.month == current_month
         if open_roster:
             row.name, row.employee_number = employee.name, employee.number or ''
+            if fingerprint and not row.identity_hash:
+                row.identity_hash, row.identity_tail = fingerprint, tail
         if before == (row.employee_id, row.identity_hash, row.identity_tail, row.name, row.employee_number):
             continue
         if current_roster and row.roster_id not in updated_rosters:
@@ -306,6 +317,9 @@ def save_profile(user, data, employee_id=None, member_id=None, *, baseline=None,
 def filtered_employees(user, params, members):
     rows = visible_employees(user)
     department, query = params.get('department', ''), params.get('q', '').strip()[:100]
+    org = params.get('org', '')
+    if org:
+        rows = rows.filter(pk__in=members.filter(roster__department__organization_id=org).values('employee_id'))
     if department:
         rows = rows.filter(pk__in=members.filter(roster__department_id=department).values('employee_id')) if department.isdigit() else rows.none()
     if query:
@@ -325,21 +339,29 @@ def directory(request):
     query = request.GET.get('q', '').strip()[:100]
     pending = request.GET.get('view') == 'pending'
     members = scoped_members(request.user).filter(roster__period=data['period'])
+    if data['selected_org']:
+        members = members.filter(roster__department__organization_id=data['selected_org'])
     departments = allowed_departments(request.user).filter(pk__in=members.values('roster__department_id')).order_by('team__name', 'name')
     if department:
         members = members.filter(roster__department_id=department) if department.isdigit() else members.none()
-    if pending:
-        rows = members.filter(employee__isnull=True)
-        if query:
-            rows = rows.filter(Q(name__icontains=query) | Q(employee_number__icontains=query))
-    else:
-        rows = filtered_employees(request.user, request.GET, members)
-        rows = rows.prefetch_related(Prefetch('staffing_members', queryset=scoped_members(request.user).order_by(
-            '-roster__period__month', '-pk'), to_attr='profile_roster'))
-    pagination = Paginator(rows.order_by('name', 'pk'), 30).get_page(request.GET.get('page'))
+    unmatched = members.filter(employee__isnull=True)
+    if query:
+        unmatched = unmatched.filter(Q(name__icontains=query) | Q(employee_number__icontains=query))
+    profiles = filtered_employees(request.user, request.GET, members)
+    keys = unmatched.order_by().annotate(review=Value(True)).values_list('name', 'pk', 'review')
+    if not pending:
+        keys = keys.union(profiles.order_by().annotate(review=Value(False)).values_list('name', 'pk', 'review'), all=True)
+    pagination = Paginator(keys.order_by('name', 'pk', 'review'), 30).get_page(request.GET.get('page'))
+    page_keys = list(pagination.object_list)
+    people = profiles.prefetch_related(Prefetch('staffing_members', queryset=members.order_by('-pk'),
+        to_attr='profile_roster')).in_bulk([pk for _, pk, review in page_keys if not review])
+    waiting = unmatched.in_bulk([pk for _, pk, review in page_keys if review])
+    pagination.object_list = [dict(person=waiting[pk] if review else people[pk], review=review)
+                              for _, pk, review in page_keys]
     data.update(pagination=pagination, pending=pending, pending_count=members.filter(employee__isnull=True).count(),
-        departments=departments, department=department, search=query,
-        filter_query=urlencode(dict(month=str(data['period'] or ''), department=department, q=query, view='pending' if pending else 'all')))
+        exportable_count=profiles.count() if not pending else 0, departments=departments, department=department, search=query,
+        filter_query=urlencode(dict(month=str(data['period'] or ''), org=data['selected_org'],
+            department=department, q=query, view='pending' if pending else 'all')))
     return render(request, 'workforce/employees.html', data)
 
 
@@ -349,6 +371,8 @@ def directory(request):
 def detail(request, pk=None, member_pk=None):
     require_hr(request.user)
     from .views import context
+    data = context(request, 'employees')
+    from_workspace = request.GET.get('source') == 'organization'
     member = get_object_or_404(scoped_members(request.user), pk=member_pk) if member_pk else None
     employee = get_object_or_404(Employee, pk=pk) if pk else None
     resolution_error = None
@@ -360,6 +384,8 @@ def detail(request, pk=None, member_pk=None):
     if employee and not member:
         require_employee_scope(request.user, employee)
     if request.method == 'GET' and member and member.employee_id and employee:
+        if from_workspace:
+            return redirect(reverse('employee_profile', args=[employee.pk]) + data['query'] + '&source=organization')
         return redirect('employee_profile', pk=employee.pk)
     instance = employee or Employee(name=member.name, number=member.employee_number or None)
     initial = dict(version=instance.version, member_version=member.version if member else None,
@@ -387,10 +413,11 @@ def detail(request, pk=None, member_pk=None):
             else:
                 messages.success(request, '已关联已有档案；原有资料保留，空白项已补齐。' if
                     employee and member and not member.employee_id and not member.identity_hash else '档案已保存，人员关联已更新。')
+                if from_workspace:
+                    return redirect(reverse('organization') + data['query'])
                 return redirect(f'/employees/{saved.pk}/')
         else:
             status = 400
-    data = context(request, 'employees')
     current = current_members(employee) if employee else [member]
     latest = current[0] if current else None
     data.update(shared_test_data=False, employee=employee, member=member, form=form, conflicts=conflicts, review_token=review_token,

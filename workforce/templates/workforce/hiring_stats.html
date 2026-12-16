@@ -1,0 +1,15 @@
+<section class="hiring-panel hiring-list hiring-stats">
+  <div class="hiring-table-scroll">
+    <table>
+      <thead><tr><th>月份</th><th>需求数</th><th>需求人数</th><th>到岗</th><th>增编</th><th>减编</th></tr></thead>
+      <tbody>
+      {% for row in stats_rows %}
+        <tr><td>{{ row.month }}月</td><td>{{ row.requests }}</td><td>{{ row.requested }}</td><td>{{ row.arrivals }}</td><td>{{ row.increases }}</td><td>{{ row.reductions }}</td></tr>
+      {% endfor %}
+      </tbody>
+      {% if stats_rows|length > 1 %}
+        <tfoot><tr><th>合计</th><td>{{ totals.requests }}</td><td>{{ totals.requested }}</td><td>{{ totals.arrivals }}</td><td>{{ totals.increases }}</td><td>{{ totals.reductions }}</td></tr></tfoot>
+      {% endif %}
+    </table>
+  </div>
+</section>

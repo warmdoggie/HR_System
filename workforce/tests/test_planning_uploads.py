@@ -14,9 +14,11 @@ from django.test import TestCase, TransactionTestCase
 from openpyxl import Workbook, load_workbook
 
 from workforce import planning_uploads as uploads
-from workforce.models import (CostLine, ImportBatch, Period, RevenueGoal, RevenueRevision,
+from workforce.company_scope import company_scope
+from workforce.models import (Company, CostLine, ImportBatch, Period, RevenueGoal, RevenueRevision,
                               RevenueTeamAccess, RevenueUnit, StaffingApproval,
                               StaffingDepartment, StaffingMeasurement)
+from workforce.workbook_styles import INPUT_FILL, REFERENCE_FILL
 
 
 class PlanningUploadTests(TestCase):
@@ -324,8 +326,8 @@ class PlanningUploadTests(TestCase):
         editor = get_user_model().objects.create_user('single-team-editor')
         RevenueTeamAccess.objects.create(user=editor, team=self.team)
         book = load_workbook(io.BytesIO(uploads.workbook_bytes(editor, 'revenue_goals', self.period)))
-        headers = [cell.value for cell in book['目录'][1]]
-        rows = [dict(zip(headers, values)) for values in book['目录'].iter_rows(min_row=2, values_only=True)]
+        headers = [cell.value for cell in book['目录'][2]]
+        rows = [dict(zip(headers, values)) for values in book['目录'].iter_rows(min_row=3, values_only=True)]
         self.assertEqual({row['团队'] for row in rows}, {self.team.name})
         self.assertEqual({row['目标单元编号'] for row in rows}, {str(self.team.pk), str(self.unit.pk)})
 
@@ -355,11 +357,60 @@ class PlanningUploadTests(TestCase):
                             'revenue_goals', self.period, 'V1')
         self.assertFalse(ImportBatch.objects.filter(kind='revenue_goals').exists())
 
+    def test_first_goal_template_has_fillable_sheet_and_skips_example(self):
+        company = Company.objects.create(name='首次目标验收')
+        with company_scope(company.pk):
+            period = Period.objects.create(month=self.period.month)
+            content = uploads.workbook_bytes(self.user, 'revenue_goals', period)
+            book = load_workbook(io.BytesIO(content))
+            self.assertIn('目标填报', book.sheetnames)
+            self.assertIn('填写示例', book.sheetnames)
+            self.assertEqual(book.active.title, '目标填报')
+            sheet = book['目标填报']
+            self.assertEqual([cell.value for cell in sheet[1]], uploads.HEADERS['revenue_goals'])
+            self.assertEqual((sheet['A2'].fill.fgColor, sheet['I2'].fill.fgColor),
+                             (INPUT_FILL.fgColor, REFERENCE_FILL.fgColor))
+            dropdown, = sheet.data_validations.dataValidation
+            self.assertIn('D2', dropdown)
+            self.assertIn('D5001', dropdown)
+            self.assertFalse(dropdown.showDropDown)
+            self.assertEqual(dropdown.formula1, '"团队总目标,部门/业务组目标"')
+            first, second = list(book['填写示例'].values)[2:]
+            self.assertEqual((first[3], second[3]), ('团队总目标', '部门/业务组目标'))
+            self.assertEqual(first[0], second[0])
+            self.assertIsNone(first[7])
+            with self.assertRaisesMessage(ValidationError, '没有可导入的明细'):
+                uploads.preview(self.user, SimpleUploadedFile('blank.xlsx', content),
+                                'revenue_goals', period, 'V1')
+
+            team = RevenueUnit.objects.create(name='首次目标团队', is_team=True)
+            row = self.new_goal_row(**{'团队': team.name})
+            for column, field in enumerate(uploads.HEADERS['revenue_goals'], 1):
+                sheet.cell(2, column, row.get(field))
+            output = io.BytesIO()
+            book.save(output)
+            batch = uploads.preview(self.user, SimpleUploadedFile('goal.xlsx', output.getvalue()),
+                                    'revenue_goals', period, 'V1')
+            self.assertEqual(batch.errors, [])
+            self.assertEqual(len(batch.metadata['preview_rows']), 1)
+            self.assertFalse(RevenueGoal.objects.exists())
+            uploads.commit(self.user, batch.pk)
+            self.assertEqual(RevenueGoal.objects.get().value, 120000)
+
     def new_goal_row(self, **changes):
         return {'目标单元编号': '', '团队': self.team.name, '部门/事业部': '新渠道事业部',
                 '业务组/目标单元': '新渠道组', '填报层级': '部门/业务组目标',
                 '开始日期': '2026-11-01', '结束日期': '2026-11-30',
                 '营收目标': '120000', '人均营收目标': '30000', **changes}
+
+    def test_existing_team_template_offers_dropdown_only_for_new_rows(self):
+        book = load_workbook(io.BytesIO(uploads.workbook_bytes(self.user, 'revenue_goals', self.period)))
+        sheet = next(sheet for sheet in book if sheet['D1'].value == '填报层级' and sheet['G1'].value == '营收目标')
+        dropdown, = sheet.data_validations.dataValidation
+        self.assertNotIn('D2', dropdown)
+        self.assertIn(f'D{sheet.max_row + 1}', dropdown)
+        self.assertEqual(sheet['D2'].fill.fgColor, REFERENCE_FILL.fgColor)
+        self.assertEqual(sheet.column_dimensions['D'].fill.fgColor, INPUT_FILL.fgColor)
 
     def test_blank_id_creates_group_only_after_confirmation_and_assigns_id(self):
         before = (RevenueUnit.objects.count(), StaffingDepartment.objects.count())
@@ -444,6 +495,34 @@ class PlanningUploadTests(TestCase):
         self.assertFalse(batch.errors)
         uploads.commit(self.user, batch.pk)
         self.assertEqual(RevenueUnit.objects.filter(name='新渠道组').count(), 2)
+
+    def test_admin_import_creates_teams_and_goals_in_one_confirmation(self):
+        first, second = '新增测试团队甲', '新增测试团队乙'
+        team_goal = self.new_goal_row(**{'团队': first, '部门/事业部': '', '业务组/目标单元': '',
+            '填报层级': '团队总目标', '营收目标': '450000', '人均营收目标': '', '结束日期': '2026-11-25'})
+        first_child = self.new_goal_row(**{'团队': first, '结束日期': '2026-11-25'})
+        unknown = self.new_goal_row(**{'团队': second, '业务组/目标单元': '另一个测试目标'})
+        batch = self.preview('revenue_goals', [first_child, team_goal, unknown, self.new_goal_row()])
+        self.assertEqual(batch.errors, [])
+        self.assertFalse(RevenueUnit.objects.filter(name__in=[first, second]).exists())
+        self.assertContains(self.client.get(f'/planning-upload/revenue_goals/?batch={batch.pk}'), '新增团队')
+        uploads.commit(self.user, batch.pk)
+        uploads.commit(self.user, batch.pk)
+        self.assertEqual(RevenueUnit.objects.filter(is_team=True, name__in=[first, second]).count(), 2)
+        self.assertEqual(RevenueGoal.objects.get(unit__name=first, unit__is_team=True).value, 450000)
+        goal = RevenueGoal.objects.get(unit__parent__name=first, unit__name='新渠道组')
+        self.assertEqual((goal.value, goal.end_date), (120000, date(2026, 11, 25)))
+        self.assertTrue(RevenueGoal.objects.filter(unit__parent__name=second, unit__name='另一个测试目标').exists())
+        self.assertTrue(RevenueGoal.objects.filter(unit__parent=self.team, unit__name='新渠道组').exists())
+
+    def test_import_of_missing_team_detects_creation_since_preview(self):
+        row = self.new_goal_row(**{'团队': '并发登记团队'})
+        batch = self.preview('revenue_goals', [row])
+        self.assertEqual(batch.errors, [])
+        team = RevenueUnit.objects.create(name=row['团队'], is_team=True)
+        with self.assertRaisesMessage(ValidationError, '识别结果已变化'):
+            uploads.commit(self.user, batch.pk)
+        self.assertFalse(RevenueGoal.objects.filter(unit__parent=team).exists())
 
     def test_existing_staffing_group_is_not_silently_converted_to_revenue_method(self):
         batch = self.preview('revenue_goals', [self.new_goal_row(**{

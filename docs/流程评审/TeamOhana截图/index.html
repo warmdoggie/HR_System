@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<title>TeamOhana 演示截图 · 产品评审</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#202932;font:14px/1.55 "Microsoft YaHei UI",sans-serif;display:grid;grid-template-columns:228px 1fr;height:100vh}
+aside{background:white;border-right:1px solid #dfe3e8;overflow:auto;padding:18px 14px}header{margin:0 10px 14px}strong{font-size:21px;letter-spacing:-.6px}small{display:block;color:#64707b;margin-top:4px}
+h2{font-size:12px;color:#657482;margin:18px 10px 5px}button,a{font:inherit;cursor:pointer;color:inherit;background:transparent;text-decoration:none;border:0;border-radius:6px;padding:6px 10px}button:hover,a:hover{background:#e9edf1}
+nav button{width:100%;text-align:left;line-height:22px}b{font-size:12px;color:#778594;font-weight:500;margin-right:12px;font-variant-numeric:tabular-nums}
+[aria-current=true]{color:#075e52;background:#daf1eb;font-weight:bold}
+main{align-self:start;max-width:1410px;width:100%;margin:auto;padding:0 3% 12px;min-width:0}section,footer{display:flex;align-items:center;gap:8px}
+h1{font-size:21px;margin:18px auto 18px 0}section button,section a{background:white;border:1px solid #d8dfe5}section a{background:#105e55;color:white}section a:hover{background:#06473f}
+#zoom{display:block;border-radius:6px;padding:0;margin:auto;cursor:zoom-in;box-shadow:0 2px 15px #12223e12;overflow:hidden}
+img{display:block;max-height:calc(100vh - 210px);max-width:100%;object-fit:contain}
+p{margin:12px 0 4px}#idea{color:#0e6356}footer{margin-top:14px;color:#64707b;font-size:12px;justify-content:space-between;border-top:1px solid #dae0e6;padding-top:6px}
+footer a{padding:3px 0}aside a{padding:0;color:#17685e;font-weight:600}
+dialog{padding:0;border:0;background:none;max-width:99vw;max-height:99vh}dialog img{max-width:98vw;max-height:98vh;width:98vw;cursor:zoom-out}dialog::backdrop{background:#07111aed}
+@media(max-height:790px){h2{margin-top:9px}nav button{padding:4px 9px}h1{margin:12px auto 12px 0}footer{margin-top:9px}}
+</style>
+<aside><header><strong>TeamOhana</strong><small>官方演示截图　7 段视频 · 14 张</small></header><nav></nav></aside>
+<main>
+<section><h1></h1><button id="prev" aria-label="上一张">←</button><b id="count"></b><button id="next" aria-label="下一张">→</button><a target="_blank" rel="noopener" id="source"></a></section>
+<button id="zoom" aria-label="放大截图"><img id="shot"></button>
+<p id="fact"></p><div id="idea"></div>
+<footer><a target="_blank" rel="noopener" href="https://www.youtube.com/@TeamOhanaHQ/videos">TeamOhanaHQ ↗</a><span>演示来自不同版本　·　点击放大　·　← → 翻页</span><a id="file" target="_blank">打开原图 ↗</a></footer>
+</main>
+<dialog aria-label="点击关闭大图"><img id="large"></dialog>
+<script>
+const frames=[
+ {
+  "g": "日常工作",
+  "id": "XBSUpxTnNO8",
+  "t": 35,
+  "title": "首页与待办",
+  "fact": "上方看人数和成本，左下角把需要关注的事按类型汇总。",
+  "idea": "同类问题合并成一条。离职未补招可以按需查看，不必一律报红。",
+  "video": "Weekly Hiring Reviews Made Simple: Headcount + Cost Dashboard Walkthrough (TeamOhana)",
+  "name": "01-首页与待办.jpg"
+ },
+ {
+  "g": "日常工作",
+  "id": "cjNEWHWOozE",
+  "t": 20,
+  "title": "在岗名单",
+  "fact": "顶部对照当前人数、期初人数和期间变化，下面直接列人。",
+  "idea": "HR 默认看到今天的在岗员工，历史日期放进查询条件。",
+  "video": "A new TeamOhana UI designed for enterprise workforce planning at scale",
+  "name": "02-在岗名单.jpg"
+ },
+ {
+  "g": "日常工作",
+  "id": "DIbNInvMRZI",
+  "t": 92,
+  "title": "新增人员核对",
+  "fact": "选中上方的 New hires，下方列出对应员工和日期。",
+  "idea": "点人数就能核对名单，省掉到另一张报表重新筛选的步骤。",
+  "video": "Automating headcount reconciliation in the Headcount tab",
+  "name": "03-新增人员核对.jpg"
+ },
+ {
+  "g": "调岗与补招",
+  "id": "feLq4Hxxc60",
+  "t": 149,
+  "title": "选择岗位与生效日",
+  "fact": "从组织图打开调岗侧栏，选择目标岗位、填写生效日并查看变动摘要。",
+  "idea": "在员工详情里办调岗，按生效日更新归属。用户不需要先选经营月份。",
+  "video": "Internal transfers in under 5 minutes",
+  "name": "04-选择岗位与生效日.jpg"
+ },
+ {
+  "g": "调岗与补招",
+  "id": "feLq4Hxxc60",
+  "t": 164,
+  "title": "从员工详情补招",
+  "fact": "调岗日期下方同时出现 Create backfill 和 Undo internal transfer。",
+  "idea": "把补招放在原岗位旁边。允许暂时空缺，省掉一次强制确认。",
+  "video": "Internal transfers in under 5 minutes",
+  "name": "05-从员工详情补招.jpg"
+ },
+ {
+  "g": "调岗与补招",
+  "id": "feLq4Hxxc60",
+  "t": 222,
+  "title": "核对补招信息",
+  "fact": "右侧保留原部门和岗位，目标到岗日与人数可在同一处核对。",
+  "idea": "复用岗位资料，用户只补差异。是否有权审批由系统判断。",
+  "video": "Internal transfers in under 5 minutes",
+  "name": "06-核对补招信息.jpg"
+ },
+ {
+  "g": "调岗与补招",
+  "id": "feLq4Hxxc60",
+  "t": 230,
+  "title": "回到招聘清单",
+  "fact": "右上角提示岗位已添加，列表上方显示 Backfill (1)。",
+  "idea": "提交后直接给出查看这笔需求的入口，避免再次查找或重复申请。",
+  "video": "Internal transfers in under 5 minutes",
+  "name": "07-回到招聘清单.jpg"
+ },
+ {
+  "g": "申请与审批",
+  "id": "26dDj_wCr9Q",
+  "t": 122,
+  "title": "新增或补招",
+  "fact": "同一张申请表用 New hire 和 Backfill 区分用人原因，底部可见薪酬信息。",
+  "idea": "从原岗位发起时带入补招原因。只向有权限的人显示薪酬。",
+  "video": "Stopping unapproved headcount spend with collaborative approval workflows",
+  "name": "08-新增或补招.jpg"
+ },
+ {
+  "g": "申请与审批",
+  "id": "26dDj_wCr9Q",
+  "t": 167,
+  "title": "审批前看影响",
+  "fact": "岗位名称下方并排展示获批人数、费用预测和预算差额的变化。",
+  "idea": "审批人先看这次多几人、预计多花多少钱。缺预算就明确标出。",
+  "video": "Stopping unapproved headcount spend with collaborative approval workflows",
+  "name": "09-审批前看影响.jpg"
+ },
+ {
+  "g": "申请与审批",
+  "id": "26dDj_wCr9Q",
+  "t": 194,
+  "title": "岗位变更历史",
+  "fact": "岗位资料右侧是评论与历史，能回看不同人员的处理记录。",
+  "idea": "退回原因跟着原申请走，修改后继续提交。",
+  "video": "Stopping unapproved headcount spend with collaborative approval workflows",
+  "name": "10-岗位变更历史.jpg"
+ },
+ {
+  "g": "招聘与预算",
+  "id": "X6TvVxRg4K4",
+  "t": 28,
+  "title": "招聘工作台",
+  "fact": "23 个待招名额分成未启动、可启动、进行中和录用阶段，下面是对应岗位。",
+  "idea": "把总数和阶段放在同一行，减少来回切换页签。",
+  "video": "How TeamOhana + Greenhouse keep Recruiters and hiring plans in perfect sync",
+  "name": "11-招聘工作台.jpg"
+ },
+ {
+  "g": "招聘与预算",
+  "id": "cjNEWHWOozE",
+  "t": 41,
+  "title": "进度与风险",
+  "fact": "上方分列计划完成度、招聘进度和风险，明细区有搜索栏和状态列。",
+  "idea": "负责人默认只看本部门、当前进度与逾期项。需要追溯时再展开其他列。",
+  "video": "A new TeamOhana UI designed for enterprise workforce planning at scale",
+  "name": "12-进度与风险.jpg"
+ },
+ {
+  "g": "招聘与预算",
+  "id": "cZRjoZ5LLF0",
+  "t": 29,
+  "title": "预算与预测",
+  "fact": "招聘预算、预测、差额和已承诺支出并列，下面逐岗列出预算影响。",
+  "idea": "分开显示预测和实际入账，避免把待到岗人员的预计成本计入当月实付。",
+  "video": "Headcount forecasting in TeamOhana",
+  "name": "13-预算与预测.jpg"
+ },
+ {
+  "g": "招聘与预算",
+  "id": "cZRjoZ5LLF0",
+  "t": 71,
+  "title": "明细差异",
+  "fact": "明细表把日期差异和薪酬差异列在一起，便于逐岗核对。",
+  "idea": "解释超支时先拆分入职时间与薪酬变化，再按权限查看岗位明细。",
+  "video": "Headcount forecasting in TeamOhana",
+  "name": "14-明细差异.jpg"
+ }
+]
+const $=s=>document.querySelector(s),pad=n=>String(n).padStart(2,'0')
+let i=0
+const buttons=frames.map((f,j)=>{
+  if(f.g!==frames[j-1]?.g) $('nav').insertAdjacentHTML('beforeend','<h2>'+f.g+'</h2>')
+  const btn=document.createElement('button')
+  btn.innerHTML='<b>'+pad(j+1)+'</b>'+f.title
+  btn.onclick=()=>show(j)
+  $('nav').append(btn)
+  return btn
+})
+function show(index){
+  i=(index+frames.length)%frames.length
+  const f=frames[i]
+  buttons.forEach((b,j)=>b.setAttribute('aria-current',j===i))
+  buttons[i].scrollIntoView({block:'nearest'})
+  $('h1').textContent=f.title
+  $('#count').textContent=pad(i+1)+' / '+frames.length
+  $('#source').href='https://www.youtube.com/watch?v='+f.id+'&t='+f.t+'s'
+  $('#source').textContent='原视频 '+pad(Math.floor(f.t/60))+':'+pad(f.t%60)+' ↗'
+  $('#source').title=f.video
+  $('#file').href=f.name
+  for(const img of document.images){img.alt=f.title;img.src=f.name}
+  $('#fact').textContent=f.fact
+  $('#idea').textContent='设计建议　'+f.idea
+  history.replaceState(null,'','#'+(i+1))
+}
+$('#prev').onclick=()=>show(i-1)
+$('#next').onclick=()=>show(i+1)
+$('#zoom').onclick=()=>$('dialog').showModal()
+$('dialog').onclick=()=>$('dialog').close()
+onkeydown=e=>{if(e.key==='ArrowRight')show(i+1);if(e.key==='ArrowLeft')show(i-1)}
+show((Number(location.hash.slice(1))||1)-1)
+</script></html>

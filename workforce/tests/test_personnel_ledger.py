@@ -24,6 +24,30 @@ class PersonnelLedgerTests(TestCase):
             department=self.source.pk, position='业务员', job_grade='L2', new_salary='7500')
         return self.client.post(f'/movements/?month={self.period}', values | overrides)
 
+
+    def test_roster_opens_the_shared_movement_editor_for_the_person_and_date(self):
+        response = self.client.get('/headcount/planning/', {'department': self.source.pk, 'date': '2026-11-12'})
+        roster = next(row for row in response.context['staffing_dashboard']['departments']
+                      if row['id'] == self.source.pk)
+        link = next(person for person in roster['people']
+                    if person['id'] == self.member.pk).get('movement_url')
+        self.assertIsNotNone(link)
+        editor = self.client.get(link)
+        self.assertEqual(editor.context['selected_member'], self.member)
+        self.assertEqual(editor.context['form'].initial['kind'], 'transfer')
+        self.assertEqual(editor.context['form'].initial['effective_on'], date(2026, 11, 12))
+        self.assertEqual(editor.context['selected_org'], str(self.source.organization_id))
+
+    def test_shared_editor_can_transfer_business_level_before_position_is_known(self):
+        self.member.position = ''
+        self.member.save(update_fields=['position'])
+
+        response = self.post_movement(kind='transfer', business_level='L3', position='')
+
+        self.assertEqual(response.status_code, 302)
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.business_level, 'L3')
+        self.assertEqual(self.model().objects.get().after['position'], '')
     def test_regularization_records_salary_difference_without_changing_headcount(self):
         response = self.post_movement()
         self.assertEqual(response.status_code, 302)
@@ -151,11 +175,22 @@ class PersonnelLedgerTests(TestCase):
         self.assertEqual(self.post_movement(kind='transfer', department=self.target.pk).status_code, 403)
         self.assertFalse(self.model().objects.exists())
 
+        response = self.client.get('/movements/', {
+            'month': str(self.period), 'member': self.member.pk, 'move_type': 'transfer',
+        })
+
+        self.assertContains(response, f'data-salary-departments="{self.source.pk}"')
+        self.assertEqual(self.post_movement(kind='transfer', department=self.target.pk,
+            old_salary='', new_salary='').status_code, 302)
+
     def test_transfer_respects_waiting_recruitment_capacity(self):
         StaffingApproval.objects.filter(department=self.target).update(headcount=1)
         application = StaffingRequest.objects.create(department=self.target, period=self.period, kind='recruitment',
             position='业务员', count=1, reason='招聘', status='approved', created_by=self.owner)
-        RecruitmentHold.objects.create(application=application, name='待到岗', status='waiting', created_by=self.owner)
+        hold = RecruitmentHold.objects.create(application=application, name='待到岗', status='waiting', created_by=self.owner)
+        from django.utils import timezone
+        from datetime import datetime
+        RecruitmentHold.objects.filter(pk=hold.pk).update(created_at=timezone.make_aware(datetime(2026, 11, 10)))
         self.assertEqual(self.post_movement(kind='transfer', department=self.target.pk).status_code, 400)
         self.member.refresh_from_db()
         self.assertEqual(self.member.roster.department_id, self.source.pk)

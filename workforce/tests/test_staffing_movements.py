@@ -1,8 +1,9 @@
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 
 from workforce.models import Audit, Employee, Period, Plan, RevenueGoal, StaffingApproval, StaffingDepartment, StaffingMember, StaffingRoster
 
@@ -185,7 +186,9 @@ class StaffingMovementTests(TestCase):
         StaffingApproval.objects.filter(department=self.target).update(headcount=1)
         application = StaffingRequest.objects.create(department=self.target, period=self.period,
             kind='recruitment', position='业务员', count=1, reason='补缺', status='approved', created_by=self.owner)
-        RecruitmentHold.objects.create(application=application, created_by=self.owner)
+        hold = RecruitmentHold.objects.create(application=application, created_by=self.owner)
+        RecruitmentHold.objects.filter(pk=hold.pk).update(
+            created_at=timezone.make_aware(datetime(2026, 11, 12, 12)))
         self.assertEqual(self.adjust(department=self.target.pk).status_code, 400)
         self.member.refresh_from_db()
         self.assertEqual(self.member.roster_id, self.roster.pk)

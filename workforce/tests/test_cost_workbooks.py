@@ -1,4 +1,5 @@
 import io
+from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -50,6 +51,46 @@ class CostWorkbookTests(TestCase):
         self.assertEqual(sheet.cell(2, cols['工号']).value, 'E01')
         self.assertNotIn('科目编码', cols)
         self.assertNotIn('是否分摊', cols)
+
+    def test_payroll_workbook_round_trips_dated_balances_and_rejects_monthly_overlap(self):
+        book, sheet, cols = self.download()
+        second_date = date(2026, 11, 20)
+        for index, day, amount in ((3, date(2026, 11, 10), 180), (4, second_date, 240)):
+            for field in ('期间', '组织编码', '组织名称', '工号', '姓名', '数据来源', '批次号'):
+                sheet.cell(index, cols[field], sheet.cell(2, cols[field]).value)
+            sheet.cell(index, cols['发生日期'], day)
+            sheet.cell(index, cols['福利'], amount)
+        self.assertEqual(commit_import(self.user, self.preview(book)['batch_id']), 2)
+        self.assertEqual(commit_import(self.user, self.preview(book)['batch_id']), 0)
+        self.assertEqual(list(models.CostLine.objects.filter(item='福利')
+            .order_by('occurred_on').values_list('occurred_on', 'amount')), [(date(2026, 11, 10), 180), (second_date, 240)])
+        corrected, roundtrip, fields = self.download()
+        self.assertEqual(roundtrip.max_row, 4)
+        roundtrip.cell(4, fields['福利'], 260)
+        self.assertEqual(commit_import(self.user, self.preview(corrected)['batch_id']), 1)
+        self.assertEqual(models.CostLine.objects.filter(item='福利', occurred_on=second_date).last().amount, 20)
+        sheet.cell(3, cols['基本工资'], 100)
+        self.assertIn('月度余额', self.preview(book)['errors'][0]['message'])
+
+    def test_download_marks_fillable_payroll_and_reference_columns(self):
+        book, sheet, columns = self.download()
+        for label in ('发生日期', '基本工资'):
+            self.assertEqual(sheet.cell(2, columns[label]).fill.fgColor.rgb[-6:], 'C4DFFF')
+            self.assertEqual(sheet.cell(1, columns[label]).number_format, 'General')
+            self.assertEqual(sheet.cell(1, columns[label]).fill.fgColor.rgb[-6:], 'DFEDFC')
+        for label in ('工号', '本表企业成本合计 / 元'):
+            self.assertEqual(sheet.cell(2, columns[label]).fill.fgColor.rgb[-6:], 'E4E7EC')
+        self.assertEqual(sheet.cell(1, columns['工号']).number_format, 'General')
+        total_header = sheet.cell(1, columns['本表企业成本合计 / 元'])
+        self.assertEqual(total_header.number_format, 'General')
+        self.assertEqual(total_header.fill.fgColor.rgb[-6:], 'F2F4F7')
+        for title in ('组织目录', '科目目录'):
+            self.assertIn('无需填写', book[title]['A1'].value)
+
+    def test_payroll_workbook_rejects_dates_outside_the_posting_month(self):
+        book, sheet, cols = self.download()
+        sheet.cell(2, cols['发生日期'], date(2026, 12, 1))
+        self.assertIn('归属月份', self.preview(book)['errors'][0]['message'])
 
     def test_edit_multiple_columns_commits_correct_deltas_and_reimport_is_noop(self):
         book, sheet, cols = self.download()

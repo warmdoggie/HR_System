@@ -7,16 +7,16 @@
 {% block content %}
 <div class="planning-upload">
 <header class="pu-heading">
-  <div class="pu-title-row"><h1>{% if upload_kind == 'staffing_budget' %}编制与年度预算{% else %}{{ upload_label }}{% endif %}导入</h1>{% if period %}<a class="button secondary pu-download" href="{{ upload_query }}&amp;download=1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/></svg>下载{% if upload_kind == 'staffing_budget' %}编制与年度预算{% else %}{{ upload_label }}{% endif %}模板</a>{% endif %}</div>
+  <div class="pu-title-row"><h1>{% if budget_only %}年度测算预算{% elif upload_kind == 'staffing_budget' %}编制与年度预算{% else %}{{ upload_label }}{% endif %}导入</h1>{% if period %}<a class="button secondary pu-download" href="{{ upload_query }}&amp;download=1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/></svg>下载{% if budget_only %}人员预算{% elif upload_kind == 'staffing_budget' %}编制与年度预算{% else %}{{ upload_label }}{% endif %}模板</a>{% endif %}</div>
   {% if upload_kind == 'staffing_budget' %}<a class="pu-back" href="{{ upload_return_url }}">返回{{ upload_return_label }} ↗</a>{% elif upload_kind == 'revenue_goals' %}<a class="pu-back" href="{% url 'targets' %}{{ query }}">返回经营目标 ↗</a>{% else %}<a class="pu-back" href="{% url 'budgets' %}{{ query }}">返回人员预算 ↗</a>{% endif %}
-{% if upload_kind == 'staffing_budget' %}<p>工作簿包含：编制测算参数、核定编制、人员预算。</p>{% endif %}</header>
+{% if budget_only %}<p>从花名册带出岗位、薪酬职级和在编人数，补填薪酬与招聘计划。{% if period %} <a href="{{ upload_query }}&amp;download=1&amp;from_roster=1">按花名册生成新预算</a>{% endif %}</p>{% elif upload_kind == 'staffing_budget' %}<p>工作簿包含：编制测算参数、核定编制、人员预算。 <a href="?source=budgets{% if period %}&amp;month={{ period }}{% endif %}">只填人员预算 →</a></p>{% endif %}</header>
 {% if upload_batch %}<details class="pu-resubmit"><summary>下载模板或重新上传文件</summary>{% endif %}
 <section class="card pu-workspace" aria-label="上传工作簿">
   {% if period %}
   <form class="pu-upload-form" method="post" enctype="multipart/form-data" action="{{ upload_query }}">{% csrf_token %}
     <div class="pu-file-field" data-file-field>
       <svg class="pu-file-icon" width="36" height="42" viewBox="0 0 36 42" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 2h15l8 8v30H7zM22 2v9h8M12 20h13M12 26h13M12 32h8"/></svg>
-      <label for="planning-file" data-file-name>选择已填写的{% if upload_kind == 'staffing_budget' %}完整工作簿{% else %}目标文件{% endif %}</label>
+      <label for="planning-file" data-file-name>选择已填写的{% if budget_only %}人员预算表{% elif upload_kind == 'staffing_budget' %}完整工作簿{% else %}目标文件{% endif %}</label>
       <p id="pu-file-hint">{% if upload_kind == 'staffing_budget' %}Excel .xlsx{% else %}Excel .xlsx 或 UTF-8 CSV{% endif %}，不超过 5MB、5000 行</p>
       <input id="planning-file" type="file" name="file" accept="{% if upload_kind == 'staffing_budget' %}.xlsx{% else %}.xlsx,.csv{% endif %}" aria-describedby="pu-file-hint" required>
       <span class="pu-file-action" data-file-action aria-hidden="true">点击选择文件</span>
@@ -28,8 +28,13 @@
     </div>
   </form>
   {% else %}{% if perms.workforce.add_period %}<p>请先建立经营月份，再下载模板填报。</p><a class="button secondary" href="{% url 'admin:workforce_period_add' %}">建立经营月份</a>{% else %}<p>请联系管理员建立经营月份，再下载模板填报。</p>{% endif %}{% endif %}
-  <div class="pu-help-row"><p>先校验预览，确认后才会保存。</p><details class="pu-guide"><summary>填写说明</summary><div class="pu-guide-body">
-  {% if upload_kind == 'staffing_budget' %}
+  <div class="pu-help-row"><p>蓝色单元格按需填写，上传后先预览。</p><details class="pu-guide"><summary>填写说明</summary><div class="pu-guide-body">
+  <p>灰色内容无需填写。目录和年度预算汇总页签（如有）只供查阅。</p>
+  {% if budget_only %}
+    <p>每行填写一个岗位和薪酬职级。同岗有多个薪酬职级时分行填写。小组核定、在岗和空缺在首行显示。</p>
+    <p>现有人员填在编月实际薪酬合计；计划增聘时，再填人数和对应的职级月薪中位值。可在同岗位行增聘，或复制同组归属和编号另起一行。</p>
+    <p>按小组保存年度版本。请填完整个小组，其他小组可原样保留。已有年度预算的小组带出最近一次保存的明细。</p>
+  {% elif upload_kind == 'staffing_budget' %}
     <p><strong>只上传一个文件：</strong>分别填写“编制测算参数”“核定编制”“人员预算”sheet，再整本上传。请保留标准sheet和表头。</p>
     <p><strong>只更新部分数据：</strong>不需更新的sheet可清空数据行、保留表头；未填写的预置空行自动跳过。</p>
     <p><strong>测算方法：</strong>比例法填“业务人数、支撑比例”；工时法填“总标准工时、单人可用工时、出勤率”。其他方法的字段留空，并填写依据。</p>
@@ -38,7 +43,7 @@
   {% elif upload_kind == 'personnel_budget' %}<p class="muted">年度 {{ period.month.year }} · 一行对应一个业务组、岗位和职级。保留原预算表字段；系统重算年度薪酬及合计，不执行Excel公式。在编人员按月实际薪酬合计、新增名额按职级薪酬中位值合并计算。保存后进入人员预算图表，实际花费仍在人工成本模块录入。</p>
   {% elif upload_kind == 'staffing_inputs' %}<p class="muted">比例法、工时法参数保存后进入编制测算；目标倒推法沿用经营目标。测算结果供参考，核定编制需单独确认。</p>
   {% elif upload_kind == 'staffing_approved' %}<p class="muted">仅上传已核定的业务组编制数并填写核定依据。确认保存将更新核定编制台账。</p>
-  {% else %}<p><strong>已有组织：</strong>目标模板按团队分表，编号放在最后一列。保留编号及归属，填写日期和目标金额即可。</p><p><strong>新增组织：</strong>新增行编号留空，填写授权团队、部门/事业部、业务组/目标单元，填报层级可留空。新增部门请填写新的部门名称及其首个目标单元。确认后自动创建并生成编号；相同团队、部门和名称的已有单元会识别为更新。</p><p><strong>目标口径：</strong>金额单位为元，人均营收为元/人；下属目标期限与团队一致。空白金额表示清空，请核对预览。</p>{% endif %}
+  {% else %}<p>已有组织按名称匹配。保留已有编号和归属，填写日期和目标金额。</p><p>新增行的编号留空。管理员可在同一张表填入多个新团队和下属目标，核对预览后统一保存。只填团队总目标时，填报层级写「团队总目标」，部门/事业部留空。</p><p>金额单位为元，人均营收为元/人。下属目标期限与团队一致，空白金额表示清空。</p>{% endif %}
   </div></details></div>
 </section>
 {% if upload_batch %}</details>{% endif %}

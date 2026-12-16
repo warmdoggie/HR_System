@@ -30,7 +30,7 @@ class CostLedgerTests(TestCase):
         self.line('-50')
         self.line('200', '共享费用', kind='shared')
         response = self.client.get('/costs/?month=2026-11')
-        self.assertContains(response, '孙诺桐', count=1)
+        self.assertContains(response, '>孙诺桐</a>', count=1)
         self.assertEqual(response.context['lines'].paginator.count, 1)
         self.assertContains(response, '5,050.00')
         self.assertContains(response, '5,250.00')
@@ -46,7 +46,7 @@ class CostLedgerTests(TestCase):
         self.line('30', employee=None, organization=other)
         response = self.client.get('/costs/?month=2026-11')
         self.assertEqual(response.context['lines'].paginator.count, 4)
-        self.assertContains(response, '孙诺桐', count=2)
+        self.assertContains(response, '>孙诺桐</a>', count=2)
         self.assertContains(response, '150.00')
         self.assertContains(response, '<span class="tag pending">待分摊到人</span>', count=2, html=True)
 
@@ -61,3 +61,33 @@ class CostLedgerTests(TestCase):
             self.assertNotContains(response, '999.00')
             self.assertEqual(response.context['lines'].paginator.count, 1)
         self.assertEqual(self.client.get('/costs/?q=missing').context['lines'].paginator.count, 0)
+
+    def test_switches_link_to_the_visible_records_table_in_each_view(self):
+        self.line('100')
+        scope = f'/costs/?month=2026-11&org={self.org.pk}'
+        escaped_scope = scope.replace('&', '&amp;')
+
+        overview = self.client.get(scope)
+        self.assertContains(overview, f'href="{escaped_scope}&amp;view=details#cost-records"', count=1)
+
+        details = self.client.get(scope + '&view=details')
+        self.assertContains(details, 'id="cost-records"')
+        self.assertContains(details, f'href="{escaped_scope}&amp;view=summary#cost-records"')
+
+        summary = self.client.get(scope + '&view=summary')
+        self.assertContains(summary, '<details class="cost-ledger-details" open>')
+        self.assertContains(summary, 'id="cost-records"')
+        self.assertContains(summary, 'action="/costs/#cost-records"')
+        self.assertContains(summary, '<th>姓名</th>')
+        self.assertNotContains(summary, 'cost-people-chart')
+        self.assertNotContains(summary, '查看人员费用表')
+        self.assertEqual(summary.context['lines'].paginator.count, 1)
+
+    def test_personnel_amounts_and_total_start_hidden(self):
+        self.line('150.25')
+
+        response = self.client.get('/costs/?month=2026-11&view=summary')
+
+        self.assertContains(response, 'aria-controls="cost-ledger-table" aria-pressed="false"')
+        self.assertContains(response, '<span data-cost-amount hidden>150.25</span>', count=2, html=True)
+        self.assertContains(response, '孙诺桐')

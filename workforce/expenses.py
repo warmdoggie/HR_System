@@ -1,3 +1,4 @@
+from collections import defaultdict
 from decimal import Decimal, ROUND_DOWN
 
 from django import forms
@@ -54,6 +55,21 @@ class ShareForm(forms.Form):
 
 
 ShareForms = formset_factory(ShareForm, extra=1, can_delete=True, max_num=500, validate_max=True, absolute_max=500)
+
+
+def share_employee_ids(allowed, period):
+    if not period:
+        return {}
+    assignments = m.Assignment.objects.filter(period=period, organization__in=allowed).values_list(
+        'organization_id', 'employee_id')
+    roster_members = m.StaffingMember.objects.filter(roster__period=period,
+        roster__department__organization__in=allowed, employee__isnull=False).values_list(
+        'roster__department__organization_id', 'employee_id')
+    departments = defaultdict(set)
+    for memberships in (assignments, roster_members):
+        for organization, employee in memberships:
+            departments[organization].add(employee)
+    return {organization: [str(employee) for employee in sorted(people)] for organization, people in departments.items()}
 
 
 def visible_expenses(user):
@@ -254,4 +270,6 @@ def workspace(request, pk=None):
         data['history'] = m.ImportBatch.objects.filter(kind='expense', metadata__expense=expense.pk).select_related('owner').order_by('-pk')
         data['expense_lines'] = expense.lines.select_related('employee', 'organization', 'batch').order_by('-pk')
         m.Audit.objects.create(user=request.user, action='查看补充费用明细', detail={'expense': expense.pk})
+    if not expense or not expense.voided:
+        data['share_employee_ids'] = share_employee_ids(allowed, period)
     return render(request, 'workforce/expenses.html', data, status=status)

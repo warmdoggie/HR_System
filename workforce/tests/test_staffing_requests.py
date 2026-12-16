@@ -2,6 +2,7 @@ from datetime import date, datetime
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
@@ -16,6 +17,8 @@ from workforce.staffing_history import change_rows
 
 class StaffingRequestTests(TestCase):
     def setUp(self):
+        self.enterContext(patch('django.utils.timezone.now',
+                                return_value=timezone.make_aware(datetime(2026, 11, 20, 12))))
         self.user = get_user_model().objects.create_superuser('request-owner', password=None)
         self.client.force_login(self.user)
         self.period = Period.objects.create(month=date(2026, 11, 1))

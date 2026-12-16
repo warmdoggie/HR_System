@@ -1,0 +1,9 @@
+{% if current_period %}
+  <a href="{% querystring month=current_period page=None member=None request=None %}">切回本月</a>
+{% elif user.is_staff and perms.workforce.add_period %}
+  <form action="{% url 'create_current_period' %}{% querystring month=None page=None member=None %}" method="post">
+    {% csrf_token %}<input type="hidden" name="section" value="{{ section }}">
+    <input type="hidden" name="month" value="{{ this_month|date:'Y-m' }}">
+    <button class="text-button" title="建立 {{ this_month|date:'Y-m' }} 并切换">建立 {{ this_month|date:'n' }} 月</button>
+  </form>
+{% else %}<span>{{ this_month|date:'Y-m' }} 未建立，请联系管理员</span>{% endif %}

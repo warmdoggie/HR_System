@@ -8,11 +8,12 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import BadRequest, PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Count, Q, Sum
+from django.db.models.functions import Coalesce, TruncMonth
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 
 from .models import (Audit, Period, PersonnelBudgetVersion, Plan, RecruitmentArrival, RecruitmentHold, RevenueTeamAccess,
                      StaffingDepartment, StaffingRequest, StaffingRoster)
@@ -123,7 +124,7 @@ def applications_for(user):
                                                   'created_by', 'reviewed_by', 'approver')
     if not user.is_superuser:
         query = query.filter(department__team_id__in=RevenueTeamAccess.objects.filter(user=user).values('team_id'))
-    return query.annotate(arrived=Count('arrivals'))
+    return query
 
 
 def can_review(user, application):
@@ -139,7 +140,46 @@ def applications_in_period(user, period):
     return applications_for(user).filter(
         Q(period=period) | Q(period__month__lt=period.month, status__in=['pending', 'ready', 'approved']) |
         Q(effective_period=period) | Q(pk__in=arrivals.values('application_id'))
-    ).annotate(month_arrived=Count('arrivals', filter=Q(arrivals__effective_on__range=(period.month, end))))
+    ).annotate(arrived=Count('arrivals'), month_arrived=Count('arrivals', filter=Q(arrivals__effective_on__range=(period.month, end))))
+
+
+ADJUSTMENTS = ('headcount_increase', 'decrease')
+IN_PROGRESS = ('pending', 'ready', 'approved')
+
+
+def hiring_statistics(params, applications, periods, today):
+    years = sorted({today.year, *(p.month.year for p in periods)}, reverse=True)
+    year = next((y for y in years if str(y) == params.get('year')), today.year)
+    span = params.get('span', 'year')
+    quarters = {f'q{i}': f'第{i}季度' for i in range(1, 5)}
+    months = {str(i): f'{i}月' for i in range(1, 13)}
+    if span in quarters:
+        start = (int(span[1]) - 1) * 3 + 1
+        selected = range(start, start + 3)
+    elif span in months:
+        selected = [int(span)]
+    else:
+        span, selected = 'year', range(1, 13)
+    first = today.replace(year=year, month=selected[0], day=1)
+    last = first.replace(month=selected[-1], day=monthrange(year, selected[-1])[1])
+    rows = {month: dict(month=month, requests=0, requested=0, arrivals=0, increases=0, reductions=0)
+            for month in selected}
+    hiring = applications.exclude(kind__in=ADJUSTMENTS)
+    for row in hiring.filter(period__month__range=(first, last)).values('period__month').annotate(
+            requests=Count('pk'), requested=Sum('count')):
+        rows[row['period__month'].month].update(requests=row['requests'], requested=row['requested'])
+    arrivals = RecruitmentArrival.objects.filter(application__in=hiring, effective_on__range=(first, last))
+    for row in arrivals.values(month=TruncMonth('effective_on')).annotate(total=Count('pk')):
+        rows[row['month'].month]['arrivals'] = row['total']
+    changes = applications.filter(kind__in=['increase', *ADJUSTMENTS]).exclude(headcount_effect={}).annotate(
+        effective=Coalesce('effective_period__month', 'period__month')).filter(effective__range=(first, last))
+    for row in changes.values('effective', 'kind').annotate(total=Sum('count')):
+        key = 'reductions' if row['kind'] == 'decrease' else 'increases'
+        rows[row['effective'].month][key] += row['total']
+    totals = {key: sum(row[key] for row in rows.values())
+              for key in ('requests', 'requested', 'arrivals', 'increases', 'reductions')}
+    return dict(stats_year=year, stats_years=years, span=span, spans={'year': '全年', **quarters, **months},
+                stats_rows=rows.values(), totals=totals)
 
 
 def can_execute(user):
@@ -193,7 +233,7 @@ def capacity_rows(departments, period):
 
 
 def overview_charts(rows, applications):
-    applications = [a for a in applications if a.kind not in ['headcount_increase', 'decrease']]
+    applications = [a for a in applications if a.kind not in ADJUSTMENTS]
     arrived = sum(a.arrived for a in applications)
     total = sum(a.count if a.status in ['approved', 'completed'] else a.arrived for a in applications)
     gaps = sorted([row for row in rows if row['available'] is not None],
@@ -277,9 +317,12 @@ def position_rows(department, period, organizations, group_available):
 @transaction.atomic
 def process(user, application_id, action, payload):
     reference = get_object_or_404(StaffingRequest, pk=application_id)
-    current = Period.objects.filter(month=timezone.localdate().replace(day=1)).first()
+    today = timezone.localdate()
+    current = Period.objects.filter(month=today.replace(day=1)).first()
     if current is None:
-        raise ValidationError('请先建立当前经营月份，审批在当前月份立即生效。')
+        raise ValidationError(f'{today:%Y-%m} 未建立，暂不能办理招聘。')
+    if 'processing_month' in payload and payload['processing_month'] != str(current):
+        raise ValidationError(f'办理月份已变更为 {current}，请核对后重新确认。')
     period = current
     if action == 'arrive':
         arrival_day = forms.DateField().clean(payload.get('effective_on'))
@@ -288,7 +331,7 @@ def process(user, application_id, action, payload):
             raise ValidationError('实际到岗日期不能早于需求生效月份。')
         period = Period.objects.filter(month=arrival_day.replace(day=1)).first()
         if period is None:
-            raise ValidationError('请先建立实际到岗月份并核对该月花名册。')
+            raise ValidationError(f'到岗月份 {arrival_day:%Y-%m} 未建立，请先建立该月并核对花名册。')
     locked = {row.pk: row for row in Period.objects.select_for_update().filter(
         pk__in={reference.period_id, current.pk, period.pk}).order_by('month', 'pk')}
     period, current = locked[period.pk], locked[current.pk]
@@ -303,7 +346,7 @@ def process(user, application_id, action, payload):
         if arrival_day < start:
             raise ValidationError('实际到岗日期不能早于需求生效月份。')
     if period.closed or current.closed:
-        raise ValidationError('该月份已关账，不能处理招聘。')
+        raise ValidationError(f'{current if current.closed else period} 已关账，不能处理招聘。')
     hold = None
     before = dict(status=application.status, stage=application.stage, channel=application.channel,
                   approver_id=application.approver_id,
@@ -447,11 +490,16 @@ def process(user, application_id, action, payload):
 def workspace(request):
     from .views import context
     data = context(request, 'hiring')
-    period = data['period']
-    current_period = Period.objects.filter(month=timezone.localdate().replace(day=1)).first()
+    current_period = data['current_period']
+    operations_open = bool(current_period and not current_period.closed)
     departments = StaffingDepartment.objects.filter(is_active=True).select_related('team')
     if not request.user.is_superuser:
         departments = departments.filter(team_id__in=RevenueTeamAccess.objects.filter(user=request.user).values('team_id'))
+    selected_org = data['selected_org']
+    selected_department = request.GET.get('department', '')
+    if selected_org:
+        scoped_department = departments.filter(organization_id=selected_org).first()
+        selected_department = str(scoped_department.pk) if scoped_department else ''
     selected = None
     chosen = request.POST.get('request') if request.method == 'POST' else request.GET.get('request')
     if chosen:
@@ -459,22 +507,43 @@ def workspace(request):
             raise BadRequest('需求编号格式错误。')
         selected = get_object_or_404(StaffingRequest, pk=chosen)
         require_team(request.user, selected.department.team)
-        if not request.GET.get('month'):
-            period = data['period'] = current_period or selected.period
-        data['query'] = '?' + urlencode({'month': str(period)})
+        if selected_org and str(selected.department.organization_id) != selected_org:
+            raise Http404
     view = request.GET.get('view', 'overview')
-    if view not in ['overview', 'my', 'inbox', 'execution', 'adjustments']:
+    if view == 'stats' and request.method == 'POST':
+        raise BadRequest('招聘统计仅供查询。')
+    if view not in ['overview', 'my', 'inbox', 'execution', 'adjustments', 'stats']:
         view = 'overview'
+    applications = applications_for(request.user)
+    scope = {'org': selected_org}
+    if selected_department:
+        if not selected_department.isdigit() or not departments.filter(pk=selected_department).exists():
+            raise PermissionDenied('没有该业务组的操作权限。')
+        applications = applications.filter(department_id=selected_department)
+        if not selected_org:
+            scope['department'] = selected_department
+    elif selected_org:
+        applications = applications.filter(department__organization_id=selected_org)
+
+    inbox = applications.filter(status='pending', approver=request.user)
+    mine = applications.filter(created_by=request.user)
+    data.update(hiring_scope='?' + urlencode(scope), hiring_view=view, selected_department=selected_department,
+                my_count=mine.count(), inbox_count=inbox.count())
+    data['department_options'] = [dict(department=d, group=d.group) for d in departments]
+    if view == 'stats':
+        data.update(hiring_statistics(request.GET, applications, data['periods'], data['today']))
+        return render(request, 'workforce/hiring.html', data)
+
     initial_kind = request.GET.get('kind', 'recruitment')
     if initial_kind in ['overstaffing', 'increase']:
         initial_kind = 'headcount_increase'
     if initial_kind not in dict(StaffingRequest._meta.get_field('kind').choices):
         initial_kind = 'recruitment'
     form = HiringRequestForm(request.POST if request.method == 'POST' and request.POST.get('action') == 'create' else None,
-        initial={'period': current_period, 'kind': initial_kind, 'department': request.GET.get('department'),
+        initial={'period': current_period, 'kind': initial_kind, 'department': selected_department,
                  'position': request.GET.get('position', '')})
     form_kind = request.POST.get('kind', initial_kind)
-    adjustment_form = form_kind in ['headcount_increase', 'decrease']
+    adjustment_form = form_kind in ADJUSTMENTS
     form.fields['kind'].choices = [choice for choice in form.fields['kind'].choices
         if (choice[0] != 'recruitment') == adjustment_form]
     form.fields['department'].queryset = departments
@@ -482,7 +551,7 @@ def workspace(request):
     form.fields['department'].label_from_instance = lambda department: (
         f"{department.team.name if department.team else '共享支持'} / "
         f"{department.group or '待确认归属'} / {department.name}")
-    form_department = request.POST.get('department') or request.GET.get('department', '')
+    form_department = request.POST.get('department') or selected_department
     if str(form_department).isdigit():
         candidate_department = departments.filter(pk=form_department).first()
         if candidate_department:
@@ -493,57 +562,74 @@ def workspace(request):
     if request.method == 'POST':
         try:
             if request.POST.get('action') == 'create':
+                if not operations_open:
+                    state = '已关账' if current_period else '未建立'
+                    raise ValidationError(f"{data['today']:%Y-%m} {state}，暂不能提交申请。")
+                if request.POST.get('period') != str(current_period.pk):
+                    raise ValidationError(f'申请月份应为 {current_period}，请刷新后重新提交。')
                 if not form.is_valid():
                     raise ValidationError(form.errors.as_text())
                 selected = save_request(request.user, form.cleaned_data)
-                period = selected.period
             else:
                 if selected is None:
                     raise ValidationError('请选择招聘需求。')
                 selected = process(request.user, selected.pk, request.POST.get('action'), request.POST)
             messages.success(request, ('招聘材料已提交，人事可直接开始招聘。' if selected.status == 'ready'
                 else '编制调整申请已发送给指定审批人。') if request.POST.get('action') == 'create' else '已保存。')
-            return redirect(reverse('hiring') + '?' + urlencode({'month': str(period), 'request': selected.pk,
+            return redirect(reverse('hiring') + '?' + urlencode({'request': selected.pk,
+                'org': selected_org if str(selected.department.organization_id) == selected_org else '',
                 'view': 'my' if request.POST.get('action') == 'create' else view}))
         except ValidationError as exc:
             errors, status = exc.messages, 400
-    rows = capacity_rows(departments, period)
-    department_options = rows
-    selected_department = request.GET.get('department', '')
-    if selected_department:
-        if not selected_department.isdigit() or not departments.filter(pk=selected_department).exists():
-            raise PermissionDenied('没有该业务组的操作权限。')
-        rows = [row for row in rows if row['department'].pk == int(selected_department)]
-    applications = list(applications_in_period(request.user, period))
-    if selected_department:
-        applications = [row for row in applications if row.department_id == int(selected_department)]
-    chosen_status = request.GET.get('status', 'pending' if view == 'inbox' else '')
-    if chosen_status and chosen_status not in dict(StaffingRequest._meta.get_field('status').choices):
-        chosen_status = ''
-    view_applications = [row for row in applications if
-        view == 'overview' or view == 'my' and row.created_by_id == request.user.pk or
-        view == 'inbox' and row.approver_id == request.user.pk or
-        view == 'execution' and row.kind not in ['headcount_increase', 'decrease'] or
-        view == 'adjustments' and row.kind in ['headcount_increase', 'decrease']]
-    filtered = [row for row in view_applications if not chosen_status or row.status == chosen_status]
+    if view == 'overview':
+        groups = departments.filter(pk=selected_department) if selected_department else departments
+        rows = capacity_rows(groups, current_period) if not selected_org or selected_department else []
+        active = applications.filter(status__in=IN_PROGRESS).annotate(arrived=Count('arrivals'))
+        waiting = RecruitmentHold.objects.filter(application__in=applications, status='waiting')
+        available = [row['available'] for row in rows if row['available'] is not None]
+        data.update(capacity_rows=rows, available=sum(available) if available else None,
+            unknown=len(rows) - len(available), over_groups=sum(bool(row['over']) for row in rows),
+            hiring_charts=overview_charts(rows, active), reserved=waiting.count(),
+            waiting_holds=waiting.select_related('application__department').order_by('expected_on', 'pk')[:5],
+            position_rows=position_rows(rows[0]['department'], current_period, data['orgs'], rows[0]['available'])
+                if selected_department and current_period else [])
+
+    filtered = applications
+    if view == 'my':
+        filtered = mine
+    elif view == 'inbox':
+        filtered = inbox
+    elif view == 'execution':
+        filtered = applications.exclude(kind__in=ADJUSTMENTS)
+    elif view == 'adjustments':
+        filtered = applications.filter(kind__in=ADJUSTMENTS)
+    statuses = StaffingRequest._meta.get_field('status').choices
+    default_status = 'all' if view == 'my' else 'active'
+    chosen_status = request.GET.get('status', default_status)
+    if view == 'inbox':
+        chosen_status = 'pending'
+    if chosen_status not in ('all', 'active', 'history') and chosen_status not in dict(statuses):
+        chosen_status = default_status
+    if chosen_status == 'active':
+        filtered = filtered.filter(status__in=IN_PROGRESS)
+    elif chosen_status == 'history':
+        filtered = filtered.exclude(status__in=IN_PROGRESS)
+    elif chosen_status != 'all':
+        filtered = filtered.filter(status=chosen_status)
+    search = request.GET.get('q', '').strip()[:80]
+    if search:
+        filtered = filtered.filter(position__icontains=search)
     if selected:
-        selected = applications_for(request.user).get(pk=selected.pk)
+        selected = applications_for(request.user).annotate(arrived=Count('arrivals')).get(pk=selected.pk)
     from django.core.paginator import Paginator
-    application_page = Paginator(filtered, 12).get_page(request.GET.get('page'))
-    data.update(capacity_rows=rows, department_options=department_options, selected_department=selected_department,
+    application_page = Paginator(filtered.order_by('-created_at', '-pk'), 12).get_page(request.GET.get('page'))
+    data.update(search=search,
         applications=application_page.object_list, application_page=application_page,
-        application_count=len(filtered), selected_application=selected, hiring_view=view,
-        selected_status=chosen_status, statuses=StaffingRequest._meta.get_field('status').choices,
+        application_count=application_page.paginator.count, selected_application=selected,
+        selected_status=chosen_status, statuses=statuses,
         request_form=form, errors=errors, new_request=request.GET.get('new') == '1' or form.is_bound,
-        pending=sum(row.status == 'pending' for row in applications),
-        reserved=sum(row['reserved'] for row in rows), arrivals=sum(row.month_arrived for row in applications),
-        available=sum(row['available'] or 0 for row in rows), unknown=sum(row['available'] is None for row in rows),
         waiting_form=WaitingForm(),
         selected_holds=selected.holds.all() if selected else [],
-        waiting_holds=held_in_period(period).filter(application__department__in=[r['department'] for r in rows]
-            ).select_related('application__department').order_by('expected_on', 'pk')[:5],
-        position_rows=position_rows(rows[0]['department'], period, data['orgs'], rows[0]['available'])
-            if selected_department and period else [],
         selected_arrivals=selected.arrivals.select_related('member', 'created_by') if selected else [],
         adjustment_form=adjustment_form,
         can_execute_selected=bool(selected and can_execute(request.user)),
@@ -556,19 +642,10 @@ def workspace(request):
         headcount_baseline=headcount_baseline(selected, current_period)
             if selected and selected.kind in ['increase', 'headcount_increase', 'decrease'] else None,
         headcount_delta=-selected.count if selected and selected.kind == 'decrease' else selected.count if selected else 0,
-        hiring_operations_open=bool(current_period and not current_period.closed),
-        hiring_current_period=current_period,
-        increases=sum(a.count for a in applications if a.kind in ['increase', 'headcount_increase'] and a.headcount_effect and
-            (a.effective_period_id == period.pk or not a.effective_period_id and a.period_id == period.pk)),
-        reductions=sum(a.count for a in applications if a.kind == 'decrease' and a.headcount_effect and
-            a.effective_period_id == period.pk),
+        hiring_operations_open=operations_open,
         assignment_options=[reviewer_info(user) for user in reviewers_for(selected.created_by, selected.department)]
             if selected and selected.status == 'pending' and
             (request.user.is_superuser or request.user.pk == selected.created_by_id) else [],
-        my_count=sum(a.created_by_id == request.user.pk for a in applications),
-        inbox_count=sum(a.approver_id == request.user.pk and a.status == 'pending' for a in applications),
-        hiring_charts=overview_charts(rows, applications),
         review_events=Audit.objects.filter(detail__request_id=selected.pk).select_related('user').order_by('created_at')
-            if selected else [],
-        over_groups=sum(bool(row['over']) for row in rows))
+            if selected else [])
     return render(request, 'workforce/hiring.html', data, status=status)

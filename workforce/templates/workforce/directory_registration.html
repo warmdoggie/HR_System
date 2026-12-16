@@ -1,0 +1,63 @@
+{% extends 'workforce/base.html' %}
+{% load static %}
+{% block title %}登记部门和小组{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/directory-registration.css' %}"><script defer src="{% static 'workforce/directory-registration.js' %}"></script>{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block content %}
+<div class="directory-registration{% if batch %} has-preview{% endif %}">
+<div class="directory-heading">
+  <div><h1>登记部门和小组</h1><p>蓝色单元格按需填写，灰色内容无需填写。比例法和工时法在表内自动测算，目标倒推组带出所选月份的测算人数。已核定的小组填写核定人数，上传后核对变动。</p></div>
+  <form class="directory-download" method="get">
+    {% if periods %}<label>测算月份 <select name="month">{% for p in periods %}<option value="{{ p }}"{% if p == period %} selected{% endif %}>{{ p }}{% if p.closed %}（已关账）{% endif %}</option>{% endfor %}</select></label>{% endif %}
+    <button class="button secondary" name="download" value="1">下载登记名单</button>
+  </form>
+</div>
+{% if batch %}<details class="card"{% if batch.errors %} open{% endif %}><summary>重新上传名单</summary>{% else %}<section class="card">{% endif %}
+  <form class="directory-upload" action="{% url 'directory_registration' %}{% if period %}?month={{ period }}{% endif %}" method="post" enctype="multipart/form-data">{% csrf_token %}
+    <div class="directory-drop">
+      <label for="directory-file">部门和小组名单</label>
+      <p id="directory-file-hint">将一个 XLSX 或 CSV 文件拖到这里，或点击选择文件。</p>
+      <input id="directory-file" type="file" accept=".xlsx,.csv" name="file" aria-describedby="directory-file-hint" required>
+      <p class="directory-drop-error" role="alert" hidden></p>
+    </div>
+    <button>上传并预览</button>
+  </form>
+{% if batch %}</details>{% else %}</section>{% endif %}
+{% if batch %}
+<section class="card">
+  <h2>登记预览 · {{ batch.filename }}</h2>
+  {% if batch.metadata.unchanged %}<p>已跳过 {{ batch.metadata.unchanged }} 行未改动的记录。</p>{% endif %}
+  {% if batch.metadata.matches and not batch.committed %}<form method="post">{% csrf_token %}<input type="hidden" name="batch" value="{{ batch.pk }}"><button class="text-button" name="action" value="review">重新匹配团队</button></form>{% endif %}
+  {% if batch.errors %}<div class="notice error" role="alert"><strong>请核对以下行后重新上传。</strong><ul>{% for error in batch.errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+  {% elif batch.metadata.unknown %}
+    <p>这些团队名称首次出现在名单里。每个名称选一次，同名行一并匹配。</p>
+    <form class="directory-match" method="post">{% csrf_token %}<input type="hidden" name="batch" value="{{ batch.pk }}"><input type="hidden" name="action" value="match">
+      {% for name in batch.metadata.unknown %}<p><label for="team-{{ forloop.counter0 }}">{{ name }}</label> <select id="team-{{ forloop.counter0 }}" name="team_{{ forloop.counter0 }}" required>
+        <option value="">请选择对应团队</option>
+        {% for label,pk in teams.items %}<option value="{{ pk|default_if_none:'None' }}">{{ label }}</option>{% endfor %}
+        {% if user.is_superuser %}<option value="new">将「{{ name }}」登记为新团队</option>{% endif %}
+      </select></p>{% endfor %}
+      <button>核对小组归属</button>
+    </form>
+  {% elif batch.metadata.preview %}
+    {% if batch.committed %}<p class="notice info">已保存 · <a href="{% url 'staffing_planning' %}">查看编制目录</a></p>{% endif %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="batch" value="{{ batch.pk }}">
+    <div class="table-wrap"><table><thead><tr><th>业务组</th><th>名单归属</th><th>目录处理</th>{% if batch.metadata.has_measurements or batch.metadata.has_approvals %}<th>测算编制</th>{% endif %}{% if batch.metadata.has_approvals %}<th>本次核定</th>{% endif %}</tr></thead><tbody>
+    {% for row in batch.metadata.preview %}<tr><td>{{ row.name }}</td><td>{{ row.team }} / {{ row.division }}</td><td>
+      {% if row.options %}
+        {% for option in row.options %}{% if option.current %}<small>已有归属 · {{ option.current }} {{ option.note }}</small>{% endif %}{% endfor %}
+        <select data-group-choice name="choice_{{ row.line }}" aria-label="{{ row.name }}的处理方式" required>
+          <option value="">请选择处理方式</option>
+          {% for option in row.options %}<option value="{{ option.value }}">{{ option.label }}</option>{% endfor %}
+        </select>
+        <label data-move-date hidden>生效日期<input type="date" name="date_{{ row.line }}" max="{{ today|date:'Y-m-d' }}"></label>
+      {% else %}{{ row.decision }}{% endif %}
+    </td>{% if batch.metadata.has_measurements or batch.metadata.has_approvals %}<td>{% if row.measurement %}{{ row.measurement.month }} · {{ row.measurement.label }} · <strong>{{ row.measurement.suggested }} 人</strong>{% elif row.suggested != None %}{{ row.suggested }} 人{% else %}—{% endif %}</td>{% endif %}{% if batch.metadata.has_approvals %}<td>{% if row.approval %}{{ row.approval.month }} · <strong>{{ row.approval.headcount }} 人</strong><small>{{ row.approval.basis }}</small>{% else %}—{% endif %}</td>{% endif %}</tr>{% endfor %}
+    </tbody></table></div>
+    {% if not batch.committed %}<button>确认登记</button>{% endif %}
+    </form>
+  {% else %}<p>本次没有需要保存的更改。</p>{% endif %}
+</section>
+{% endif %}
+</div>
+{% endblock %}

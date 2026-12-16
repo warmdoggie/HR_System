@@ -1,0 +1,80 @@
+{% extends 'workforce/base.html' %}{% load hr static %}
+{% block toolbar %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/overview.css' %}">{% endblock %}
+{% block content %}
+<div class="overview-page ov-dashboard">
+  <div class="page-heading ov-home-heading">
+    <h1>经营概览</h1>
+    <form method="get" class="range">
+      <label for="overview-month">月份</label>
+      <select name="month" id="overview-month">{% if missing_month %}<option value="{{ missing_month }}" selected>{{ missing_month }} 未建立</option>{% endif %}
+        {% for p in periods %}<option value="{{ p }}"{% if p.pk == period.pk %} selected{% endif %}>{{ p }}</option>{% empty %}<option value="">尚未建立月份</option>{% endfor %}
+      </select>
+      <label for="overview-org">组织</label>
+      <select name="org" id="overview-org">
+        <option value="">全部授权组织</option>
+        {% for org in org_options %}<option value="{{ org.pk }}"{% if selected_org == org.pk|stringformat:'s' %} selected{% endif %}>{{ org.name }}</option>{% endfor %}
+      </select>
+      <button class="small secondary">切换范围</button>
+    </form>
+  </div>
+
+  {% if period %}
+  <section class="ov-metrics" aria-label="关键指标">
+    <div class="ov-metric ov-metric-primary">
+      <a href="{% url 'organization' %}{{ query }}">登记在岗</a>
+      <strong>{{ operations.staffing.people|compact }}{% if operations.staffing.people != None %}<small>人</small>{% endif %}</strong>
+      <p>已核定 {{ operations.staffing.approved|compact }} · 可招聘 {{ operations.staffing.available|compact }}{% if operations.staffing.missing_approvals %} · {{ operations.staffing.missing_approvals }} 组待核定{% endif %}{% if operations.staffing.over %} · 超编 {{ operations.staffing.over }}{% endif %}</p>
+    </div>
+    <div class="ov-metric">
+      <span class="ov-metric-label">{{ period }} 实际营收</span>
+      <strong>{% if summary.revenue != None %}{{ summary.revenue|money }}<small>元</small>{% else %}<span class="ov-pending">待补充</span>{% endif %}</strong>
+      <p><a href="{% url 'targets' %}{{ query }}">查看经营目标</a></p>
+    </div>
+    <div class="ov-metric">
+      <span class="ov-metric-label">{{ period }} 实际费用{% if cost_incomplete %} <small>已录部分</small>{% endif %}</span>
+      <strong>{% if summary.has_costs %}{{ summary.cost|money }}<small>元</small>{% else %}<span class="ov-pending">待导入</span>{% endif %}</strong>
+      <p>月度批准预算 {% if summary.budget != None %}{{ summary.budget|money }} 元{% else %}待补充{% endif %}{% if can_salary_in_scope %} · <a href="{% url 'analysis' %}{{ query }}&amp;dimension=time">月度对账</a>{% endif %}</p>
+    </div>
+  </section>
+
+  <div class="ov-home-work">
+    <section class="ov-panel ov-task-panel" aria-labelledby="overview-tasks-title">
+      <div class="ov-panel-heading">
+        <h2 id="overview-tasks-title">待处理{% if task_count %} <small>{{ task_count }} 项</small>{% endif %}</h2>
+        <div class="ov-task-links">
+          {% if review_count %}<a href="{% url 'hiring' %}?org={{ selected_org }}&amp;view=inbox">待我审批</a>{% endif %}
+          {% if can_open_checklist %}<a href="{% url 'data_checks' %}{{ query }}">待补资料清单</a>{% endif %}
+        </div>
+      </div>
+      {% if tasks %}
+      <ul class="ov-home-list">
+        {% for item in tasks %}<li><a href="{{ item.url }}"><span><strong>{{ item.title }}</strong><small>{{ item.name }}</small></span><span class="ov-home-action">{{ item.action }} <span aria-hidden="true">→</span></span></a></li>{% endfor %}
+      </ul>
+      {% else %}
+      <p class="ov-empty">{% if period.closed %}{{ period }} 已关账，可查询历史记录。{% else %}当前范围暂无待处理事项。{% endif %}</p>
+      {% endif %}
+    </section>
+
+    <section class="ov-panel" aria-labelledby="overview-goals-title">
+      <div class="ov-panel-heading"><h2 id="overview-goals-title">目标进度</h2><a href="{% url 'targets' %}{{ query }}">查看目标</a></div>
+      {% if operations.targets %}
+      <ul class="ov-home-list">
+        {% for target in operations.targets|slice:':5' %}
+        <li><div><span>{{ target.team.name }}</span><strong>{% if target.percent != None %}{{ target.percent|pct }}{% if target.annual %} <small>年度</small>{% endif %}{% else %}<small>{{ target.note }}</small>{% endif %}</strong></div></li>
+        {% endfor %}
+      </ul>
+      {% elif selected_org and operations.rows.0 and operations.rows.0.target != None %}
+      <p>营收目标 {{ operations.rows.0.target|money }} 元</p>
+      <p>{{ operations.rows.0.target_start|date:'Y-m-d' }} 至 {{ operations.rows.0.target_end|date:'Y-m-d' }}</p>
+      {% else %}
+      <p class="ov-empty">当前范围暂无经营目标。</p>
+      {% endif %}
+    </section>
+  </div>
+  <div class="ov-home-more"><a href="{% url 'overview' %}{{ query }}&amp;view=details">查看经营明细 <span aria-hidden="true">→</span></a></div>
+  {% else %}
+  <section class="card empty"><h2>尚未建立经营月份</h2>{% if user.is_staff %}<p><a href="{% url 'admin:index' %}">前往基础资料建立经营月份</a></p>{% endif %}</section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,1 @@
+{% if period %}<a class="button secondary{% if records_link_small %} small{% endif %}" href="{% url 'costs' %}{{ query }}&amp;view={% if details_view %}summary{% else %}details{% endif %}#cost-records">{% if details_view %}人员汇总{% else %}全部明细{% endif %}</a>{% endif %}

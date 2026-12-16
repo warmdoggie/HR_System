@@ -21,7 +21,8 @@ def roster_state(roster):
     return dict(positions=roster.positions, people_initialized=roster.people_initialized,
         people=[dict(id=person.pk, employee_id=person.employee_id, identity_masked=person.identity_masked,
                      name=person.name, employee_number=person.employee_number,
-                     position=person.position, level=person.business_level, version=person.version)
+                     position=person.position, level=person.business_level, salary_grade=person.salary_grade,
+                     version=person.version)
                 for person in roster.members.filter(left_on__isnull=True)])
 
 
@@ -62,7 +63,7 @@ def member_state(member):
         name=member.name, employee_number=member.employee_number, employee_id=member.employee_id,
         identity_masked=member.identity_masked,
         left_on=member.left_on.isoformat() if member.left_on else None,
-        position=member.position, business_level=member.business_level)
+        position=member.position, business_level=member.business_level, salary_grade=member.salary_grade)
 
 
 def request_change(application):
@@ -81,7 +82,7 @@ def change_rows(user, period, day, department_ids):
     allowed = set(StaffingDepartment.objects.values_list('pk', flat=True)) if user.is_superuser or shared_test_data(user) else set(
         StaffingDepartment.objects.filter(team__revenueteamaccess__user=user).values_list('pk', flat=True))
     departments = dict(StaffingDepartment.objects.values_list('pk', 'name'))
-    records = Audit.objects.filter(action__in=['补充人员登记', '调整编制人员', '增加部门/小组', '调整核定编制']).select_related('user').order_by('-created_at', '-pk')
+    records = Audit.objects.filter(action__in=['补充人员登记', '调整编制人员', '增加部门/小组', '调整核定编制', '调整小组归属']).select_related('user').order_by('-created_at', '-pk')
     events = []
     for record in records:
         detail = record.detail
@@ -100,6 +101,8 @@ def change_rows(user, period, day, department_ids):
             old = before.get('headcount')
             parts.append(f"核定编制（{detail['month']}）：{str(old) + ' 人' if old is not None else '待核定'} → {after['headcount']} 人")
             parts.append('核定依据：' + after['basis'])
+        elif record.action == '调整小组归属':
+            parts.append(f"调整小组归属：{before['division']} → {after['division']}")
         elif record.action == '增加部门/小组':
             parts.append('新增部门：' + detail.get('name', ''))
         elif not before:
@@ -110,7 +113,7 @@ def change_rows(user, period, day, department_ids):
             label = {'correction': '资料更正', 'transfer': '人员异动'}.get(detail.get('change_kind'))
             if label:
                 parts.append(label)
-            for key, label in [('department', '部门'), ('position', '岗位'), ('business_level', '业务等级'),
+            for key, label in [('department', '部门'), ('position', '岗位'), ('business_level', '业务等级'), ('salary_grade', '薪酬职级'),
                                ('name', '姓名'), ('employee_number', '工号'), ('identity_masked', '身份证号（脱敏）')]:
                 if key not in before or before.get(key) == after.get(key):
                     continue

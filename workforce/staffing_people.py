@@ -10,7 +10,7 @@ from django.utils import timezone
 from .models import Audit, Period, RevenueUnit, RevenueTeamAccess, StaffingDepartment, StaffingMember, StaffingRoster
 from .revenue import can_edit_team
 from .staffing_history import effective_day, member_state, prepare_day, save_day
-from .staffing_employees import match_employee
+from .staffing_employees import basic_employee
 from .identity import identity_parts, normalize_identity_number
 from .services import shared_test_data
 
@@ -23,10 +23,17 @@ class MemberForm(forms.Form):
     identity_number = forms.CharField(max_length=18, required=False)
     position = forms.CharField(max_length=80, required=False)
     business_level = forms.ChoiceField(choices=[('', '待补充'), *StaffingMember.LEVELS], required=False)
+    salary_grade = forms.CharField(max_length=30, required=False)
     effective_on = forms.DateField(required=False)
 
     def clean_identity_number(self):
         return normalize_identity_number(self.cleaned_data['identity_number'])
+
+    def clean(self):
+        values = super().clean()
+        if 'salary_grade' not in self.data:
+            values.pop('salary_grade', None)
+        return values
 
 
 class UpdateMemberForm(MemberForm):
@@ -54,16 +61,40 @@ def require_team(user, team):
         raise PermissionDenied
 
 
-def department_directory(user, period=None, *, shared=False):
+def prior_group_paths(period, roster_paths, as_of=None):
+    if not period:
+        return {}
+    day = as_of or period.month.replace(day=monthrange(period.month.year, period.month.month)[1])
+    changes = Audit.objects.filter(action='调整小组归属', detail__effective_on__gt=day.isoformat()
+                                   ).order_by('detail__effective_on', 'pk').values_list('detail', flat=True)
+    result = {}
+    for change in changes:
+        pk = change['department']
+        if pk not in result:
+            before = change['before']
+            division = before['division'] if change['effective_on'][:7] == day.isoformat()[:7] else (
+                roster_paths.get(pk) or before['division'])
+            result[pk] = dict(division=division, team=before['team_name'])
+    return result
+
+
+def department_directory(user, period=None, *, shared=False, as_of=None, company_wide=False):
     departments = StaffingDepartment.objects.filter(
         Q(is_active=True) | Q(staffingroster__period=period) if period else Q(is_active=True)
     ).distinct().select_related('team').order_by('team_id', 'group', 'pk')
-    if not (user.is_superuser or shared and shared_test_data(user)):
+    if not (company_wide or user.is_superuser or shared and shared_test_data(user)):
         departments = departments.filter(team_id__in=RevenueTeamAccess.objects.filter(user=user).values('team_id'))
     paths = dict(StaffingRoster.objects.filter(period=period).values_list('department_id', 'first_organization')) if period else {}
-    return [dict(id=row.pk, name=row.name, group=paths.get(row.pk) or row.group,
-                 team=row.team.name if row.team else '共享支持', team_id=str(row.team_id) if row.team_id else 'shared')
-            for row in departments if row.pk in paths or row.group not in ['事业部 / 部门管理', '事业部管理']]
+    history = prior_group_paths(period, paths, as_of)
+    result = []
+    for row in departments:
+        if row.pk not in paths and not row.directory_confirmed and row.group in ['事业部 / 部门管理', '事业部管理']:
+            continue
+        before = history.get(row.pk, {})
+        team = before.get('team', row.team.name if row.team_id else None)
+        result.append(dict(id=row.pk, name=row.name, group=before.get('division', paths.get(row.pk) or row.group),
+                           team=team or '共享支持', team_id=str(row.team_id) if row.team_id else 'shared'))
+    return result
 
 
 def open_period(period):
@@ -149,7 +180,7 @@ def save_member(user, values, *, update=False, ledger=None):
             raise ValidationError('离职登记保留原部门和岗位，不能同时调部门或调岗。')
     if fingerprint and peers.filter(identity_hash=fingerprint).exists():
         raise ValidationError('本月已有相同身份证号的人员，请调整已有登记。')
-    if not fingerprint and peers.filter(name=values['name']).exists():
+    if not fingerprint and not (update and member.employee_id and member.name == values['name']) and peers.filter(name=values['name']).exists():
         raise ValidationError('本月已有同名登记，请调整已有人员；同名新员工请补充身份证号区分。')
     if member and member.employee_id and (
             identity_number and member.employee.identity_hash != fingerprint or
@@ -165,11 +196,13 @@ def save_member(user, values, *, update=False, ledger=None):
         member = StaffingMember(roster=roster)
     for field in ['name', 'employee_number', 'position', 'business_level']:
         setattr(member, field, values[field])
+    if 'salary_grade' in values:
+        member.salary_grade = values['salary_grade']
     member.roster = roster
     if identity_number:
         member.set_identity_number(identity_number)
     if not member.employee_id:
-        member.employee, _ = match_employee(member)
+        member.employee, _ = basic_employee(member, user=user)
     if update:
         if values['change_kind'] == 'departure':
             member.left_on = day

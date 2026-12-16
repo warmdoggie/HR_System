@@ -3,7 +3,7 @@
   if (!script) return;
   const company = script.dataset.company;
   function mark(form) {
-    if (form.method.toLowerCase() !== 'post') return;
+    if (form.getAttribute('method')?.toLowerCase() !== 'post') return;
     let input = form.querySelector('input[name="_company"]');
     if (!input) {
       input = document.createElement('input');

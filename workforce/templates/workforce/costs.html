@@ -1,39 +1,134 @@
 {% extends 'workforce/base.html' %}{% load hr static %}
 {% block title %}人员费用 · HECI Team{% endblock %}
 {% block breadcrumb %}人员费用{% endblock %}
+{% block scope_controls %}
+{% if time_form %}
+  {% include 'workforce/period_scope.html' with cost_months=True %}
+{% else %}
+  {{ block.super }}
+  {% if details_view %}
+    <script>
+      document.getElementById('month').addEventListener('change', event => event.currentTarget.form.requestSubmit());
+    </script>
+  {% endif %}
+{% endif %}
+{% endblock %}
+{% block period_notice %}{% if not cost_period_report %}{{ block.super }}{% endif %}{% endblock %}
 {% block extra_head %}
+{% if not cost_period_report or department_chart %}
 <link rel="stylesheet" href="{% static 'workforce/cost-charts.css' %}">
 <script defer src="{% static 'workforce/vendor/echarts-5.6.0.min.js' %}"></script>
 <script defer src="{% static 'workforce/cost-charts.js' %}"></script>
+{% endif %}
 <style>
+.period-department-gaps{white-space:normal;min-width:112px;max-width:280px;overflow-wrap:anywhere}
+.cost-period-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.cost-period-metric small{color:var(--muted)}
+.date-report-note{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;color:var(--muted);margin:0 12px 8px;font-size:12px}
+.date-report-note p{margin:0}
+.cost-period-details{margin:0 10px}
+.cost-period-details>summary{padding:10px 0;font-weight:500}
+.cost-period-details>p{color:var(--muted);font-size:12px}
+.cost-period-components{display:flex;flex-wrap:wrap;gap:6px 24px;margin:10px 0;font-size:12px}
+.cost-period-components>div{display:flex;gap:8px}
+.cost-period-components dt{color:var(--muted)}
+.cost-period-components dd{margin:0;font-variant-numeric:tabular-nums}
+.cost-period-details section+section{margin-top:8px}
 .cost-ledger th,.cost-ledger td{padding:8px 10px;line-height:20px;white-space:nowrap}
 .cost-ledger .cost-total{font-weight:600;font-variant-numeric:tabular-nums}
 .cost-ledger .cost-number{color:var(--muted)}
-.cost-ledger .search-form{flex-wrap:wrap}
+.cost-ledger [data-cost-mask]{color:var(--muted);letter-spacing:.06em}
+.cost-ledger-controls{display:flex;align-items:flex-start;gap:8px;max-width:100%;min-width:0;margin-left:auto}
+.cost-ledger-controls .search-form{min-width:0}
+.cost-amount-eye{width:34px;height:34px;padding:0;flex:none}
+.cost-amount-eye svg{display:block;width:17px;height:17px}
+.cost-amount-eye[aria-pressed=true]{color:var(--link);background:var(--soft)}
+#cost-records{scroll-margin-top:16px}
+#cost-records .search-form{flex-wrap:wrap}
+.cost-record-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .cost-file-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .cost-ledger .search-form label,.cost-ledger .search-form select{font-size:11px}
 .cost-ledger .search-form select{max-width:220px;padding:7px 12px}
+.cost-budget{margin-top:20px;scroll-margin-top:16px}
 .cost-budget .panel-heading{flex-wrap:wrap;gap:16px}
-.cost-budget .panel-heading p,.cost-budget-note{color:var(--muted);font-size:12px;line-height:1.7}
+.cost-budget-note{color:var(--muted);font-size:12px;line-height:1.7}
 .cost-budget details>summary{cursor:pointer;padding:12px 0;font-weight:500}
 .cost-budget .table-wrap{margin-top:12px}
 .cost-budget .cost-budget-note{margin:8px 0}
 .cost-budget .cost-budget-alert{color:var(--danger,#a04b3c)}
 .cost-budget .search-form{flex-wrap:wrap}
-@media(max-width:700px){.cost-heading{flex-direction:column;gap:12px}.cost-heading .cost-file-actions{width:100%}}
+@media(max-width:700px){.cost-heading{flex-direction:column;gap:12px}.cost-heading .cost-file-actions{width:100%}.cost-amount-eye{width:44px;height:44px}}
 </style>
 {% endblock %}
 {% block content %}
-<div class="page-heading cost-heading"><div><h1>人员费用</h1><p>按归属月份记录真实费用，工资表通过“上传修改”录入，其他支出通过“补充费用”登记。金额单位：元。</p></div><div class="cost-file-actions"><a class="button secondary" href="{% url 'expenses' %}{{ query }}">补充费用</a><a class="button secondary" href="{% url 'costs' %}{{ query }}{% if not details_view %}&amp;view=details{% endif %}">{% if details_view %}人员汇总{% else %}全部明细{% endif %}</a><a class="button" href="{% url 'import_template' %}{{ query }}&amp;kind=cost">下载编辑表</a><a class="button secondary" href="{% url 'imports' %}{{ query }}&amp;kind=cost">上传修改</a><a class="button secondary" href="{% url 'export_costs' %}{{ query }}">导出原始明细</a></div></div>
+{% if cost_period_report %}
+<div class="page-heading"><h1>人员费用</h1></div>
+{% else %}
+<div class="page-heading cost-heading"><div><h1>人员费用</h1></div><div class="cost-file-actions"><a class="button secondary" href="{% url 'expenses' %}{{ query }}">补充费用</a>{% if details_view %}{% include 'workforce/cost_records_link.html' %}{% endif %}<a class="button" href="{% url 'import_template' %}{{ query }}&amp;kind=cost">下载编辑表</a><a class="button secondary" href="{% url 'imports' %}{{ query }}&amp;kind=cost">上传工资与费用表</a><a class="button secondary" href="{% url 'export_costs' %}{{ query }}">导出原始明细</a></div></div>
+{% endif %}
+{% if time_windows %}
+{% include 'workforce/cost_period_summary.html' with current=time_windows.0 prior=time_windows.1 %}
+{% elif cost_period_report %}
+{% include 'workforce/analysis_time.html' %}
+{% endif %}
+{% if not cost_period_report %}
+{% if not time_windows %}
 <div class="metric-strip"><div>{{ period }} 已录实际费用 / 元<strong>{% if summary.has_costs %}{{ summary.cost|money }}{% else %}待录入{% endif %}</strong></div><div>直接人工 / 元<strong>{% if summary.has_costs %}{{ summary.direct|money }}{% else %}—{% endif %}</strong></div><div>共享费用 / 元<strong>{% if summary.has_costs %}{{ summary.shared|money }}{% else %}—{% endif %}</strong></div><div>待分摊到人 / 元<strong>{% if summary.has_costs %}{{ summary.unallocated|money }}{% else %}—{% endif %}</strong></div></div>
-{% if budget_comparison %}{% include 'workforce/cost_budget_comparison.html' with comparison=budget_comparison %}{% endif %}
-{% if details_view %}{% include 'workforce/cost_details.html' %}{% else %}<details class="cost-ledger-details" {% if keyword or item or kind or request.GET.page %}open{% endif %}><summary>查看人员成本台账 <span>逐人核对费用 · 支持搜索与导出</span></summary><section class="table-panel cost-ledger">
-<div class="panel-heading"><h2>人员成本台账{% if item %} · {{ item }}{% endif %}</h2><form method="get" class="search-form"><input type="hidden" name="month" value="{{ period }}"><input type="hidden" name="budget_version" value="{{ budget_comparison.selected_version }}"><label for="cost-department">部门</label><select id="cost-department" name="org" onchange="this.form.requestSubmit()"><option value="">全部部门</option>{% for org in org_options %}<option value="{{ org.pk }}" {% if selected_org == org.pk|stringformat:'s' %}selected{% endif %}>{{ org.name }}</option>{% endfor %}</select><input type="hidden" name="item" value="{{ item }}"><input type="hidden" name="kind" value="{{ kind }}"><label class="sr-only" for="q">搜索工号、姓名或来源ID</label><input id="q" name="q" value="{{ keyword }}" placeholder="工号、姓名或来源ID"><button class="small secondary">搜索</button></form></div>
-<div class="table-wrap"><table>
+{% endif %}
+{% if details_view %}{% include 'workforce/cost_details.html' %}{% else %}<details class="cost-ledger-details"{% if request.GET.view == 'summary' or keyword or item or kind or request.GET.page %} open{% endif %}><summary>查看人员成本台账 <span>逐人核对费用 · 支持搜索与导出</span></summary><section class="table-panel cost-ledger" id="cost-records" aria-labelledby="cost-records-title" tabindex="-1">
+<div class="panel-heading">
+  <div class="cost-record-heading"><h2 id="cost-records-title">人员汇总{% if item %} · {{ item }}{% endif %}</h2>{% include 'workforce/cost_records_link.html' with records_link_small=True %}</div>
+  <div class="cost-ledger-controls">
+    <form method="get" action="{% url 'costs' %}#cost-records" class="search-form"><input type="hidden" name="view" value="summary"><input type="hidden" name="month" value="{{ period }}"><input type="hidden" name="budget_version" value="{{ budget_comparison.selected_version }}"><label for="cost-department">部门</label><select id="cost-department" name="org" onchange="this.form.requestSubmit()"><option value="">全部部门</option>{% for org in org_options %}<option value="{{ org.pk }}" {% if selected_org == org.pk|stringformat:'s' %}selected{% endif %}>{{ org.name }}</option>{% endfor %}</select><input type="hidden" name="item" value="{{ item }}"><input type="hidden" name="kind" value="{{ kind }}"><label class="sr-only" for="q">搜索工号、姓名或来源ID</label><input id="q" name="q" value="{{ keyword }}" placeholder="工号、姓名或来源ID"><button class="small secondary">搜索</button></form>
+    {% if lines.object_list %}
+    <button type="button" class="secondary cost-amount-eye" id="cost-amount-toggle" aria-label="显示人员费用金额" aria-controls="cost-ledger-table" aria-pressed="false" title="显示金额">
+      <span data-eye-closed>{% include 'workforce/nav_icon.html' with name='eye-off' %}</span>
+      <span data-eye-open hidden>{% include 'workforce/nav_icon.html' with name='eye' %}</span>
+    </button>
+    {% endif %}
+  </div>
+</div>
+<div class="table-wrap"><table id="cost-ledger-table">
 <thead><tr><th>姓名</th><th>工号</th><th>组织</th>{% for column in cost_columns %}<th class="num">{{ column }}</th>{% endfor %}<th class="num">合计 / 元</th></tr></thead>
 <tbody>{% for row in lines %}
-<tr><td>{% if row.employee_id %}<a href="{% url 'person' row.employee_id %}{{ query }}">{{ row.name }}</a>{% else %}<span class="tag pending">待分摊到人</span>{% endif %}</td><td class="cost-number">{{ row.number|default:'—' }}</td><td>{{ row.organizations|join:' / ' }}</td>{% for amount in row.cells %}<td class="num">{{ amount|money }}</td>{% endfor %}<td class="num cost-total">{{ row.total|money }}</td></tr>
+<tr><td>{% if row.employee_id %}<a href="{% url 'person' row.employee_id %}{{ query }}">{{ row.name }}</a>{% else %}<span class="tag pending">待分摊到人</span>{% endif %}</td><td class="cost-number">{{ row.number|default:'—' }}</td><td>{{ row.organizations|join:' / ' }}</td>{% for amount in row.cells %}<td class="num"><span data-cost-mask aria-label="金额已隐藏">••••</span><span data-cost-amount hidden>{{ amount|money }}</span></td>{% endfor %}<td class="num cost-total"><span data-cost-mask aria-label="金额已隐藏">••••</span><span data-cost-amount hidden>{{ row.total|money }}</span></td></tr>
 {% empty %}<tr><td colspan="{{ column_count|default:4 }}" class="empty">没有匹配的成本明细。可先导入成本文件。</td></tr>{% endfor %}</tbody>
 </table></div>
-{% if lines.has_other_pages %}<div class="pagination">{% if lines.has_previous %}<a href="{{ query }}&q={{ keyword|urlencode }}&item={{ item|urlencode }}&kind={{ kind }}&page={{ lines.previous_page_number }}">上一页</a>{% endif %}<span>{{ lines.number }} / {{ lines.paginator.num_pages }}</span>{% if lines.has_next %}<a href="{{ query }}&q={{ keyword|urlencode }}&item={{ item|urlencode }}&kind={{ kind }}&page={{ lines.next_page_number }}">下一页</a>{% endif %}</div>{% endif %}
-</section></details>{% endif %}{% endblock %}
+{% if lines.object_list %}
+<script>
+(() => {
+  const toggle = document.getElementById('cost-amount-toggle');
+  const table = document.getElementById('cost-ledger-table');
+  toggle.addEventListener('click', () => {
+    const visible = toggle.getAttribute('aria-pressed') === 'false';
+    toggle.setAttribute('aria-pressed', String(visible));
+    toggle.title = visible ? '隐藏金额' : '显示金额';
+    toggle.querySelector('[data-eye-closed]').hidden = visible;
+    toggle.querySelector('[data-eye-open]').hidden = !visible;
+    for (const amount of table.querySelectorAll('[data-cost-amount]')) amount.hidden = !visible;
+    for (const mask of table.querySelectorAll('[data-cost-mask]')) mask.hidden = visible;
+  });
+})();
+</script>
+{% endif %}
+{% if lines.has_other_pages %}<div class="pagination">{% if lines.has_previous %}<a href="{{ query }}&amp;view=summary&amp;q={{ keyword|urlencode }}&amp;item={{ item|urlencode }}&amp;kind={{ kind }}&amp;page={{ lines.previous_page_number }}#cost-records">上一页</a>{% endif %}<span>{{ lines.number }} / {{ lines.paginator.num_pages }}</span>{% if lines.has_next %}<a href="{{ query }}&amp;view=summary&amp;q={{ keyword|urlencode }}&amp;item={{ item|urlencode }}&amp;kind={{ kind }}&amp;page={{ lines.next_page_number }}#cost-records">下一页</a>{% endif %}</div>{% endif %}
+</section></details>{% endif %}
+{% if budget_comparison %}
+{{ cost_charts|json_script:'cost-chart-data' }}
+<section class="card cost-trend-panel" aria-labelledby="cost-trend-title">
+  <div class="cost-chart-heading"><h2 id="cost-trend-title">实际费用走势</h2><div class="cost-chart-switch" role="group" aria-label="费用走势展示方式"><button type="button" data-cost-trend="actual" aria-pressed="true">逐月实支</button><button type="button" data-cost-trend="cumulative" aria-pressed="false">年内累计</button></div></div>
+  <p class="cost-chart-caption" id="cost-trend-caption">柱形展示当月已录费用；未录月份留空，零费用以圆点表示。</p>
+  <div id="cost-trend-chart" class="cost-chart cost-trend-chart" role="img" aria-label="逐月已录实际费用柱形图"></div>
+  <noscript><p>启用 JavaScript 可查看图表。金额可在下方「逐月实际费用」核对。</p></noscript>
+</section>
+{% include 'workforce/cost_budget_comparison.html' with comparison=budget_comparison %}
+<section class="card cost-items-panel" aria-labelledby="cost-items-title">
+  <h2 id="cost-items-title">{{ period }} 费用科目分布</h2>
+  <p class="cost-chart-caption">按当前部门范围汇总，含共享分摊。冲回后的负数向左展示。</p>
+  {% if cost_charts.items %}
+  <div class="cost-items-scroll"><div id="cost-items-chart" class="cost-chart cost-items-chart" role="img" aria-label="本月各费用科目金额{% for row in cost_charts.items %}，{{ row.item }} {{ row.amount|money }} 元{% endfor %}"></div></div>
+  <noscript><p>启用 JavaScript 可查看科目分布。费用金额可在上方明细核对。</p></noscript>
+  {% else %}<p class="cost-chart-empty">本月尚未录入费用</p>{% endif %}
+</section>
+{% endif %}
+{% endif %}{% endblock %}

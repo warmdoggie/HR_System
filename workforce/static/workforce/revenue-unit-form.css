@@ -1,0 +1,199 @@
+.revenue-unit-page {
+  max-width: 740px;
+  min-width: 0;
+}
+
+.revenue-unit-page .revenue-unit-back,
+.revenue-unit-page .revenue-unit-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--link);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.revenue-unit-page .revenue-unit-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 8px 0 20px;
+}
+
+.revenue-unit-page #revenue-unit-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: clamp(22px, 3vw, 28px);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.revenue-unit-page fieldset.module {
+  display: grid;
+  gap: 20px;
+  margin: 0;
+  padding: clamp(16px, 4vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.revenue-unit-page fieldset.module .form-row {
+  padding: 0;
+  border: 0;
+  overflow: visible;
+}
+
+.revenue-unit-page .form-row .flex-container:not(.checkbox-row) {
+  display: grid;
+  align-items: start;
+  gap: 7px;
+}
+
+.revenue-unit-page .form-row label {
+  float: none;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: start;
+}
+
+.revenue-unit-page .field-name input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.revenue-unit-page fieldset.module .form-row.field-is_team {
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+.revenue-unit-page .form-row.field-is_team .flex-container.checkbox-row {
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.revenue-unit-page .field-is_team label { cursor: pointer; }
+
+.revenue-unit-page .field-is_team input[type="checkbox"] {
+  position: relative;
+  appearance: none;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border: 1px solid var(--muted);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.revenue-unit-page .field-is_team input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: 16px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.revenue-unit-page .field-is_team input:checked {
+  border-color: var(--teal);
+  background: var(--teal);
+  color: var(--on-accent);
+}
+
+.revenue-unit-page .field-is_team input:checked::before {
+  inset-inline: auto 3px;
+}
+
+.revenue-unit-page .field-is_team input:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.revenue-unit-page form:has(.field-is_team input:checked)
+  .field-parent:not(.errors):not(:has(.readonly, select option:checked:not([value=""]))) {
+  display: none;
+}
+
+.revenue-unit-page .related-widget-wrapper {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+
+.revenue-unit-page .related-widget-wrapper select {
+  flex: 1 1 240px;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  min-height: 44px;
+}
+
+.revenue-unit-page .related-widget-wrapper .related-widget-wrapper-link {
+  margin: 0;
+}
+
+.revenue-unit-page .related-widget-wrapper-link img {
+  width: 16px;
+  height: 16px;
+  filter: grayscale(1);
+}
+
+.revenue-unit-page .readonly {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.revenue-unit-page .submit-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  background: transparent;
+}
+
+.revenue-unit-page .submit-row input {
+  width: auto;
+  min-height: 42px;
+  margin: 0;
+}
+
+.revenue-unit-page .submit-row input:not(.default) {
+  background: var(--control);
+  color: var(--ink);
+}
+
+.revenue-unit-page .submit-row input:not(.default):hover {
+  background: var(--hover);
+}
+
+@media (max-width: 480px) {
+  .revenue-unit-page .submit-row input {
+    flex: 1 1 auto;
+    padding-inline: 12px;
+  }
+
+  .revenue-unit-page .submit-row input.default { flex-basis: 100%; }
+}

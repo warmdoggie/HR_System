@@ -1,0 +1,148 @@
+{% extends 'workforce/base.html' %}{% load static hr %}
+{% block title %}组织与人员 · HECI Team{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'workforce/movements.css' %}">
+<link rel="stylesheet" href="{% static 'workforce/organization.css' %}">
+<script defer src="{% static 'workforce/movements.js' %}"></script>
+<script defer src="{% static 'workforce/organization.js' %}"></script>
+{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <header class="org-heading">
+    <h1>{% if workspace_view == 'capacity' %}编制表{% elif workspace_view == 'snapshot' %}月度快照{% else %}员工花名册{% endif %}</h1>
+    <form method="get" class="org-month">
+      <input type="hidden" name="view" value="{{ workspace_view }}">
+      <input type="hidden" name="org" value="{{ selected_org }}">
+      <select name="month" aria-label="经营月份" onchange="this.form.requestSubmit()">{% if missing_month %}<option value="{{ missing_month }}" selected>{{ missing_month }} 未建立</option>{% endif %}
+        {% for p in periods %}<option value="{{ p }}"{% if p == period %} selected{% endif %}>{{ p }}</option>{% empty %}<option value="">尚未建立月份</option>{% endfor %}
+      </select>
+      <noscript><button>切换月份</button></noscript>
+    </form>
+    <div class="org-actions">
+      {% if workspace_view == 'snapshot' %}
+        <a class="button secondary" href="{% url 'imports' %}{{ query }}&amp;kind=people">导入出勤与快照</a>
+      {% elif workspace_view == 'capacity' %}
+        <a class="button secondary" href="{% url 'staffing_planning' %}{{ query }}">详细测算与岗位</a>
+        {% if can_setup and can_edit %}<a class="button" href="{% url 'hiring' %}?org={{ selected_org }}&amp;view=adjustments&amp;new=1&amp;kind=headcount_increase">申请调整编制</a>{% endif %}
+      {% else %}
+        {% if manager %}<a href="{% url 'employees' %}{{ query }}">全部档案</a>{% endif %}
+        {% if can_setup and can_edit %}
+          <a class="button secondary" href="{% url 'member_registration' %}?date={{ roster_day|date:'Y-m-d' }}">批量登记</a>
+          {% if can_carry %}<a class="button" href="{% url 'roster_carry' %}{{ query }}">沿用上月花名册</a>{% endif %}
+          {% if scope %}<button type="button"{% if can_carry %} class="secondary"{% endif %} data-open="add-member">补录人员</button>{% endif %}
+        {% endif %}
+      {% endif %}
+    </div>
+  </header>
+  {% if not period %}
+    <section class="card empty"><h2>先建立经营月份</h2>{% if user.is_staff %}<a href="{% url 'admin:workforce_period_add' %}">建立月份</a>{% else %}<p>请联系管理员建立经营月份。</p>{% endif %}</section>
+  {% else %}
+  <div class="org-layout">
+    <aside class="org-tree">
+      <header><h2>组织架构</h2>{% if can_setup %}<a href="{% url 'directory_registration' %}{{ query }}">管理组织</a>{% endif %}</header>
+      <form method="get" class="org-mobile">
+        <input type="hidden" name="month" value="{{ period }}"><input type="hidden" name="view" value="{{ workspace_view }}">
+        <select aria-label="选择业务组" name="org" onchange="this.form.requestSubmit()">
+          <option value="">全部业务组</option>
+          {% for row in groups %}<option value="{{ row.department.organization_id }}"{% if row.department == selected_group %} selected{% endif %}>{{ row.path }} / {{ row.department.name }}</option>{% endfor %}
+        </select><noscript><button>切换</button></noscript>
+      </form>
+      <nav aria-label="业务组">
+        <a href="{% querystring org=None page=None %}"{% if not selected_org %} aria-current="true"{% endif %}>全部业务组</a>
+        {% regroup groups by path as sections %}
+        {% for group in sections %}
+          <details open><summary>{{ group.grouper }}</summary>
+          {% for row in group.list %}
+            <a href="{% querystring org=row.department.organization_id page=None %}"{% if row.department == selected_group %} aria-current="true"{% endif %}>
+              <span>{{ row.department.name }}</span><span>{{ row.actual|default_if_none:'—' }}</span>
+            </a>
+          {% endfor %}
+          </details>
+        {% endfor %}
+      </nav>
+    </aside>
+    <div class="org-body">
+      {% if not scope %}
+        <section class="card empty">
+          {% if selected_org %}<h2>当前组织暂无可查看的业务组</h2><a href="{% querystring org=None page=None %}">查看全部授权业务组</a>
+          {% elif can_setup %}<h2>先登记部门和小组</h2><a href="{% url 'directory_registration' %}{{ query }}">登记组织架构</a>
+          {% else %}<h2>当前账号暂无授权业务组</h2>{% endif %}
+        </section>
+      {% else %}
+        {% if workspace_view != 'snapshot' %}
+        <section class="org-stats" aria-label="编制概况">
+          <div><span>在岗</span><strong>{{ totals.actual|default_if_none:'—' }}</strong></div>
+          <div><span>核定编制</span><strong>{{ totals.approved|default_if_none:'—' }}</strong></div>
+          <div><span>待到岗占编</span><strong>{{ totals.reserved|default_if_none:'—' }}</strong></div>
+          <div><span>可招聘</span><strong>{{ totals.available|default_if_none:'—' }}</strong></div>
+          <div><span>超编</span><strong{% if totals.over %} class="org-alert"{% endif %}>{{ totals.over|default_if_none:'—' }}</strong></div>
+          {% if totals.incomplete %}<p>{{ totals.incomplete }} 组缺少名单或核定记录，以上各项仅汇总已知人数。</p>{% endif %}
+        </section>
+        {% endif %}
+        <section class="org-card">
+        {% if workspace_view == 'snapshot' %}
+          {% include 'workforce/organization_snapshot.html' %}
+        {% elif workspace_view == 'capacity' %}
+          <div class="org-tools"><h2>{{ selected_group.name|default:'全部业务组' }}</h2><span>{{ scope|length }} 组</span></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>业务组</th><th class="num">核定</th><th class="num">在岗</th><th class="num">待到岗</th><th class="num">可招聘</th><th class="num">超编</th><th>操作</th></tr></thead>
+            <tbody>{% for row in scope %}
+              <tr><td><a href="{% url 'organization' %}?month={{ period }}&amp;org={{ row.department.organization_id }}">{{ row.department.name }}</a><small>{{ row.path }}</small></td>
+              <td class="num">{{ row.approved|default_if_none:'待核定' }}</td><td class="num">{{ row.actual|default_if_none:'—' }}</td>
+              <td class="num">{{ row.reserved }}</td><td class="num">{{ row.available|default_if_none:'—' }}</td>
+              <td class="num{% if row.over %} org-alert{% endif %}">{{ row.over|default_if_none:'—' }}</td>
+              <td>{% if can_edit and row.department.is_active %}<button class="text-button" data-open="set-capacity" data-group="{{ row.department.pk }}" data-name="{{ row.department.name }}" data-value="{{ row.approved|default_if_none:'' }}" data-version="{{ row.version }}">核定编制</button>{% endif %}
+              <a href="{% url 'staffing_planning' %}?month={{ period }}&amp;org={{ row.department.organization_id }}&amp;department={{ row.department.pk }}">岗位明细</a></td></tr>
+            {% endfor %}</tbody>
+          </table></div>
+        {% else %}
+          <div class="org-tools">
+            <h2>{{ selected_group.name|default:'全部业务组' }} <small>{{ people.paginator.count }} 人</small></h2>
+            <form method="get" role="search">
+              <input type="hidden" name="month" value="{{ period }}"><input type="hidden" name="org" value="{{ selected_org }}">
+              <input type="search" name="q" value="{{ search }}" aria-label="查找成员" placeholder="姓名、工号或岗位" maxlength="100">
+              <select name="status" aria-label="人员状态" onchange="this.form.requestSubmit()">
+                <option value="active">在岗</option><option value="departed"{% if status == 'departed' %} selected{% endif %}>已离职</option>
+                <option value="pending"{% if status == 'pending' %} selected{% endif %}>待关联档案</option>
+                <option value="all"{% if status == 'all' %} selected{% endif %}>全部状态</option>
+              </select>
+              <button class="secondary small">查询</button>
+            </form>
+          </div>
+          <div class="table-wrap"><table class="org-people">
+            <thead><tr><th>姓名 / 工号</th><th>业务组</th><th>岗位</th><th>状态</th>{% if manager %}<th>操作</th>{% endif %}</tr></thead>
+            <tbody>{% for member in people %}
+              <tr><td>{% if member.profile_visible %}<a href="{% url 'employee_profile' member.employee_id %}{{ query }}&amp;source=organization" aria-label="查看{{ member.name }}的档案">{{ member.name }}</a>{% else %}<strong>{{ member.name }}</strong>{% endif %}<small>{{ member.employee_number|default:'工号待补' }}</small></td>
+              <td>{{ member.roster.department.name }}</td><td>{{ member.position|default:'待补岗位' }}</td>
+              <td>{% if member.left_on %}已离职<small>{{ member.left_on|date:'Y-m-d' }}</small>{% else %}在岗{% endif %}{% if not member.employee_id %}<small class="org-alert">待关联档案</small>{% endif %}</td>
+              {% if manager %}<td>
+                {% if not member.employee_id %}<a href="{% url 'employee_from_member' member.pk %}{{ query }}&amp;source=organization">关联档案</a>
+                {% endif %}
+                {% if can_edit and member.profile_visible and not member.left_on %}
+                  <a data-move href="{% url 'movements' %}?month={{ period }}&amp;org={{ member.roster.department.organization_id }}&amp;member={{ member.pk }}&amp;move_type=transfer">调岗</a>
+                  <a data-move href="{% url 'movements' %}?month={{ period }}&amp;org={{ member.roster.department.organization_id }}&amp;member={{ member.pk }}&amp;move_type=departure">离职</a>
+                  <a data-move href="{% url 'movements' %}?month={{ period }}&amp;org={{ member.roster.department.organization_id }}&amp;member={{ member.pk }}">其他异动</a>
+                {% endif %}
+              </td>{% endif %}</tr>
+            {% empty %}<tr><td colspan="{% if manager %}5{% else %}4{% endif %}" class="empty">
+              {% if search or status != 'active' %}没有匹配的人员。<a href="{% url 'organization' %}{{ query }}">清除筛选</a>
+              {% elif totals.actual %}当前仅有汇总人数，请补充人员明细。{% else %}{{ period }} 暂无在岗人员。{% endif %}
+            </td></tr>{% endfor %}</tbody>
+          </table></div>
+        {% endif %}
+        {% if people.has_other_pages %}<div class="pagination">
+          {% if people.has_previous %}<a href="{% querystring page=people.previous_page_number %}">上一页</a>{% endif %}
+          <span>{{ people.number }} / {{ people.paginator.num_pages }}</span>
+          {% if people.has_next %}<a href="{% querystring page=people.next_page_number %}">下一页</a>{% endif %}
+        </div>{% endif %}
+        </section>
+      {% endif %}
+    </div>
+  </div>
+  {% if can_edit and scope %}
+    {% include 'workforce/organization_dialogs.html' %}
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from zipfile import BadZipFile, ZipFile
 
@@ -88,6 +88,10 @@ def read_upload(upload, kind):
                             wide_headers = headers
                         for row_no, values in enumerate(sheet.iter_rows(min_row=index+1, values_only=True), index+1):
                             row = {key:text(value) for key, value in zip(headers, values) if key}
+                            if kind == 'cost' and cost_workbooks.OCCURRENCE_COLUMN in headers:
+                                value = values[headers.index(cost_workbooks.OCCURRENCE_COLUMN)]
+                                if isinstance(value, datetime) and value.time() == datetime.min.time():
+                                    row[cost_workbooks.OCCURRENCE_COLUMN] = value.date().isoformat()
                             # 忽略模板末尾仅保留计算公式的空行。
                             inputs = headers if wide else [key for key in required if key not in ['年度薪酬预算','年度合计','社保公积金费率']] if kind == 'annual' else required
                             if not any(row.get(key) for key in inputs):
@@ -167,13 +171,6 @@ def monthly_cost_lines(period, org, employee, item):
     return query.filter(Q(cost_item=item) | Q(cost_item__isnull=True, item=item.name))
 
 
-def balance(period, org, employee, item):
-    if not item.company_borne:
-        return m.PersonalContribution.objects.filter(period=period, organization=org, employee=employee,
-            cost_item=item).values_list('amount', flat=True).first() or Decimal(0)
-    return monthly_cost_lines(period, org, employee, item).aggregate(value=Sum('amount'))['value'] or Decimal(0)
-
-
 def cost_summary_errors(user, rows, *, as_of=None):
     errors, seen = [], set()
     for row in rows:
@@ -206,6 +203,7 @@ def cost_summary_errors(user, rows, *, as_of=None):
 
 def validate_native(user, rows, kind, metadata):
     clean, errors, seen = [], [], set()
+    cost_modes = {}
     if kind == 'cost':
         errors = cost_summary_errors(user, rows)
     duplicates, updates, total = 0, 0, Decimal(0)
@@ -281,16 +279,39 @@ def validate_native(user, rows, kind, metadata):
                     raise ValidationError('个人缴纳金额不能小于0。')
                 if not row.get('数据来源') or not row.get('批次号'):
                     raise ValidationError('数据来源和批次号不能为空。')
-                current = balance(period,org,employee,item)
+                occurred_on = None
+                key = (period.pk, org.pk, employee.pk if employee else None, item.pk)
+                raw_date = text(row.get(cost_workbooks.OCCURRENCE_COLUMN))
+                if raw_date:
+                    try:
+                        occurred_on = date.fromisoformat(raw_date)
+                        if occurred_on.isoformat() != raw_date:
+                            raise ValueError
+                    except ValueError:
+                        raise ValidationError('发生日期请填写 YYYY-MM-DD。')
+                    if occurred_on.replace(day=1) != period.month:
+                        raise ValidationError('发生日期必须在归属月份内。')
+                    if not item.company_borne:
+                        raise ValidationError('个人缴纳金额按月核对，发生日期请留空。')
+                if item.company_borne:
+                    lines = monthly_cost_lines(period, org, employee, item)
+                    by_date = occurred_on is not None
+                    if (key in cost_modes and cost_modes[key] != by_date
+                            or lines.filter(occurred_on__isnull=by_date).exists()):
+                        raise ValidationError('同一工号和科目已有月度余额或按日余额，请沿用原归档口径，避免重复计费。')
+                    cost_modes[key] = by_date
+                    posted = lines.filter(occurred_on=occurred_on).aggregate(value=Sum('amount'))['value']
+                else:
+                    posted = m.PersonalContribution.objects.filter(period=period, organization=org, employee=employee,
+                        cost_item=item).values_list('amount', flat=True).first()
+                current = posted if posted is not None else Decimal(0)
                 if (amount < 0 or shared) and not row.get('备注') and (not row.get('_wide') or amount != current):
                     raise ValidationError('负数或分摊费用请在备注填写依据。')
                 if amount - current < 0 and not row.get('备注'):
                     raise ValidationError('本次调减形成负向更正差额，请在备注填写更正依据。')
-                existing = (monthly_cost_lines(period, org, employee, item).exists() if item.company_borne else m.PersonalContribution.objects.filter(
-                        period=period, organization=org, employee=employee, cost_item=item).exists())
-                status = 'duplicate' if existing and current == amount else 'update' if existing else 'new'
-                key = (period.pk, org.pk, employee.pk if employee else None, item.pk)
-                data.update(item=item,employee=employee,amount=amount,current=current,delta=amount-current)
+                status = 'duplicate' if posted is not None and current == amount else 'update' if posted is not None else 'new'
+                key += (occurred_on,)
+                data.update(item=item,employee=employee,amount=amount,current=current,delta=amount-current,occurred_on=occurred_on)
                 if item.company_borne:
                     total += amount
             elif kind == 'budget':
@@ -456,7 +477,8 @@ def commit_native(user, batch):
         elif batch.kind == 'cost':
             if data['item'].company_borne:
                 m.CostLine.objects.create(period=period,organization=org,employee=data['employee'],item=data['item'].name,cost_item=data['item'],
-                    amount=data['delta'],reported_amount=data['amount'],kind='direct' if data['item'].category.direct else 'shared',
+                    amount=data['delta'],reported_amount=data['amount'],occurred_on=data['occurred_on'],
+                    kind='direct' if data['item'].category.direct else 'shared',
                     source_system='中文表单',source_id=f'{batch.pk}:{cost_workbooks.row_key(row)}',source_document=row['批次号'],source_kind=row['数据来源'],
                     note=row.get('备注',''),batch=batch,source_row=row['_row'])
             else:

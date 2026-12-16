@@ -1,0 +1,43 @@
+{% if workspace_view == 'capacity' %}
+<dialog id="set-capacity" class="org-dialog" aria-labelledby="capacity-title">
+  <form method="post" action="{% url 'staffing_approval' %}" data-workspace-form>
+    {% csrf_token %}
+    <h2 id="capacity-title">核定编制</h2><p data-group-name></p>
+    <input type="hidden" name="period" value="{{ period.pk }}"><input type="hidden" name="department"><input type="hidden" name="version">
+    <label>核定人数<input type="number" name="headcount" min="0" max="100000" required></label>
+    <label>核定依据<textarea name="basis" rows="3" maxlength="2000" required></textarea></label>
+    <p role="alert"></p>
+    <div class="org-actions"><button type="button" class="secondary" data-close>取消</button><button>保存核定</button></div>
+  </form>
+</dialog>
+{% elif workspace_view == 'roster' %}
+<dialog id="add-member" class="org-dialog" aria-labelledby="add-title">
+  <form method="post" action="{% url 'staffing_people' %}" data-workspace-form>
+    {% csrf_token %}
+    <h2 id="add-title">补录在岗人员</h2><p>用于补齐现有名单。新员工入职请从<a href="{% url 'hiring' %}?org={{ selected_org }}&amp;view=execution">招聘到岗</a>确认。</p>
+    <input type="hidden" name="period" value="{{ period.pk }}"><input type="hidden" name="action" value="register">
+    <label>业务组<select name="department" required>
+      {% if not selected_group %}<option value="">选择业务组</option>{% endif %}
+      {% for row in scope %}{% if row.department.is_active %}<option value="{{ row.department.pk }}">{{ row.path }} / {{ row.department.name }}</option>{% endif %}{% endfor %}
+    </select></label>
+    <label>生效日期<input type="date" name="effective_on" min="{{ period.month|date:'Y-m-d' }}" max="{{ roster_day|date:'Y-m-d' }}" value="{{ roster_day|date:'Y-m-d' }}" required></label>
+    <label>姓名<input name="name" required maxlength="80"></label>
+    <label>工号（可后补）<input name="employee_number" maxlength="40"></label>
+    <label>岗位<input name="position" maxlength="80"></label>
+    <details><summary>职级与身份信息</summary>
+      <label>薪酬职级<input name="salary_grade" maxlength="30"></label>
+      <label>业务等级<select name="business_level"><option value="">待补充</option><option>L0</option><option>L1</option><option>L2</option><option>L3</option><option>L4</option></select></label>
+      <label>身份证号<input type="password" name="identity_number" maxlength="18" autocomplete="new-password"></label>
+    </details>
+    <p role="alert"></p>
+    <div class="org-actions"><button type="button" class="secondary" data-close>取消</button><button>保存人员</button></div>
+  </form>
+</dialog>
+{% if manager %}
+<dialog id="change-member" class="org-dialog org-movement" aria-labelledby="movement-editor-title">
+  <button type="button" class="text-button" data-close>关闭</button>
+  <div data-editor></div>
+  <p role="alert"></p>
+</dialog>
+{% endif %}
+{% endif %}

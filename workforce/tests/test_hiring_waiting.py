@@ -110,7 +110,7 @@ class HiringWaitingTests(TestCase):
             self.assertEqual((row['reserved'], row['available']), (1, 1))
             self.assertEqual(self.act(application, 'arrive', hold=hold.pk, name=hold.name, effective_on='2026-12-05').status_code, 302)
             self.assertEqual(application.arrivals.get().member.roster_id, roster.pk)
-            self.assertEqual(self.client.get('/hiring/?month=2026-12').context['arrivals'], 1)
+            self.assertEqual(self.client.get('/hiring/?view=stats&year=2026&span=12').context['totals']['arrivals'], 1)
 
     def test_selected_group_shows_real_position_capacity_and_prefills_application(self):
         self.approval.position_headcounts = {'业务员': 3, '新岗位': 0}

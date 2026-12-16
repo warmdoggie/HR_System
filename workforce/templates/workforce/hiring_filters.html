@@ -1,0 +1,14 @@
+<form method="get" class="hiring-filters" role="search">
+  <input type="hidden" name="view" value="{{ hiring_view }}"><input type="hidden" name="org" value="{{ selected_org }}">
+  <input type="hidden" name="department" value="{{ selected_department }}">
+  <input type="search" name="q" value="{{ search }}" aria-label="搜索岗位" placeholder="搜索岗位" maxlength="80">
+  {% if hiring_view != 'inbox' %}
+    <select name="status" aria-label="申请状态" onchange="this.form.requestSubmit()">
+      <option value="active"{% if selected_status == 'active' %} selected{% endif %}>进行中</option>
+      <option value="history"{% if selected_status == 'history' %} selected{% endif %}>历史记录</option>
+      <option value="all"{% if selected_status == 'all' %} selected{% endif %}>全部状态</option>
+      {% for value,label in statuses %}<option value="{{ value }}"{% if selected_status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  {% endif %}
+  <button class="small secondary">查询</button>
+</form>

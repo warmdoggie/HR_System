@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import io
+from calendar import monthrange
 from datetime import datetime
 from decimal import Decimal
 from urllib.parse import urlencode
@@ -16,14 +17,16 @@ from django.db.models import Sum
 from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_http_methods
 from openpyxl import load_workbook
 
 from . import reports, importing, cost_workbooks
-from .forms import OwnerSetupForm, TargetForm
+from .forms import OwnerSetupForm, TargetForm, TimeAnalysisForm
 from .models import (AccountSetup, Assignment, Audit, BusinessAllocation, CostItem, CostLine, ImportBatch, Period,
                      Target, RevenueUnit, RevenueGoal, RevenueRevision)
 from .services import (IMPORT_COLUMNS, ITEMS, commit_import, open_period,
@@ -79,10 +82,36 @@ def post_id(request, field):
     return int(value)
 
 
+OPERATING_SECTIONS = ('overview', 'organization', 'movements', 'hiring')
+
+
+@login_required
+@require_http_methods(['POST'])
+@transaction.atomic
+def create_current_period(request):
+    if not request.user.is_staff or not request.user.has_perm('workforce.add_period'):
+        raise PermissionDenied
+    section = request.POST.get('section')
+    month = timezone.localdate().replace(day=1)
+    if section not in OPERATING_SECTIONS or request.POST.get('month') != month.strftime('%Y-%m'):
+        return HttpResponseBadRequest('月份已变化，请刷新页面后重试。')
+    period, created = Period.objects.get_or_create(month=month)
+    if created:
+        Audit.objects.create(user=request.user, action='建立经营月份', detail={'period': period.pk, 'month': str(period)})
+        messages.success(request, f'已建立 {period}。')
+    query = request.GET.copy()
+    if section == 'hiring':
+        query.pop('month', None)
+    else:
+        query['month'] = str(period)
+    return redirect(reverse(section) + '?' + query.urlencode())
+
+
 def context(request, section, salary=False):
     shared = request.method in {'GET', 'HEAD'} and shared_test_data(request.user)
     allowed = organizations(request.user, salary=salary, shared=shared)
     all_allowed = organizations(request.user, shared=shared)
+    salary_allowed = allowed if salary else organizations(request.user, salary=True, shared=shared)
     org_id = request.GET.get('org', '')
     if org_id:
         if not org_id.isdigit() or not allowed.filter(pk=org_id).exists():
@@ -92,7 +121,10 @@ def context(request, section, salary=False):
         selected = allowed
     if salary and not selected.exists() and not shared:
         raise PermissionDenied('你没有薪酬明细权限，请联系管理员。')
-    month = request.GET.get('month', '')
+    today = timezone.localdate()
+    this_month = today.replace(day=1)
+    periods = Period.objects.all()
+    month = '' if section == 'hiring' else request.GET.get('month', '')
     if section == 'headcount' and request.GET.get('date'):
         try:
             day = datetime.strptime(request.GET['date'], '%Y-%m-%d').date()
@@ -106,15 +138,21 @@ def context(request, section, salary=False):
             month_date = datetime.strptime(month, '%Y-%m').date()
         except ValueError:
             raise BadRequest('月份格式应为 YYYY-MM')
-        period = Period.objects.filter(month=month_date).first()
+        period = periods.filter(month=month_date).first()
     else:
-        period = Period.objects.first()
+        period = periods.filter(month__lte=this_month).first() or periods.last()
     # 未建立月份的页面显示空状态，不隐式创建经营数据。
-    query = f'?month={period}&org={org_id}' if period else f'?org={org_id}'
+    scope_month = str(period) if period else month
+    query = f'?month={scope_month}&org={org_id}' if scope_month else f'?org={org_id}'
+    operating = section in OPERATING_SECTIONS
+    current_period = next((p for p in periods if p.month == this_month), None) if operating else None
     return dict(section=section, orgs=selected, org_options=all_allowed, selected_org=org_id,
-                period=period, periods=Period.objects.all(), query=query, demo=settings.DEMO_MODE,
+                period=period, periods=periods, query=query, demo=settings.DEMO_MODE,
+                today=today, this_month=this_month, operating=operating, current_period=current_period,
+                missing_month=month if not period else '',
                 shared_test_data=shared,
-                can_salary=organizations(request.user, salary=True, shared=shared).exists())
+                can_salary=salary_allowed.exists(),
+                can_salary_in_scope=salary_allowed.filter(pk=org_id).exists() if org_id else salary_allowed.exists())
 
 
 def page(request, template, data):
@@ -123,28 +161,40 @@ def page(request, template, data):
 
 @login_required
 def overview(request):
+    from .operating import overview_data
+
     data = context(request, 'overview')
-    if data['period']:
-        from .operating import overview_data, overview_charts, organization_visuals, cost_waterfall
-        data['operations'] = overview_data(request.user, data['orgs'], data['period'], filtered=bool(data['selected_org']))
-        data['charts'] = overview_charts(data['operations'])
-        data['organization_visuals'] = organization_visuals(data['operations']['rows'], data['period'])
-        data['waterfall'] = cost_waterfall(data['operations']['financial_orgs'], data['period'])
-        data['summary'] = reports.summary(data['operations']['financial_orgs'], data['period'])
+    detailed = request.GET.get('view') == 'details'
+    period = data['period']
+    if period:
+        data['operations'] = overview_data(request.user, data['orgs'], period, filtered=bool(data['selected_org']))
+        data['summary'] = reports.summary(data['operations']['financial_orgs'], period)
         cost_complete = (bool(data['operations']['rows']) and not data['operations']['missing_costs']
             and data['summary']['cost_organizations'] == len(data['operations']['financial_orgs']))
+        data['cost_incomplete'] = (data['summary']['has_costs'] and
+            data['summary']['cost_organizations'] < len(data['operations']['financial_orgs']))
         data['finance_insights'] = dict(
             remaining=data['summary']['remaining'] if cost_complete else None,
             cost_rate=data['summary']['cost_rate'] if cost_complete else None)
         data['finance_insights']['has_data'] = any(value is not None for value in (
             data['summary']['budget'], data['summary']['per_capita'], *data['finance_insights'].values()))
-        history = list(Period.objects.filter(month__lte=data['period'].month).order_by('-month')[:6])[::-1]
-        data['trend'] = [dict(period=p, **reports.summary(
-            overview_data(request.user, data['orgs'], p, filtered=bool(data['selected_org']))['financial_orgs'], p)) for p in history]
-        data['has_financial_trend'] = any(row['has_costs'] or row['budget'] is not None for row in data['trend'])
-        data['financial_chart'] = [dict(month=str(row['period']),
-            cost=row['cost'] if row['has_costs'] else None, budget=row['budget']) for row in data['trend']]
-    return page(request, 'overview', data)
+        if detailed:
+            from .operating import overview_charts, organization_visuals, cost_waterfall
+
+            data['charts'] = overview_charts(data['operations'])
+            data['organization_visuals'] = organization_visuals(data['operations']['rows'], period)
+            data['waterfall'] = cost_waterfall(data['operations']['financial_orgs'], period)
+            history = list(Period.objects.filter(month__lte=period.month).order_by('-month')[:6])[::-1]
+            data['trend'] = [dict(period=p, **reports.summary(
+                overview_data(request.user, data['orgs'], p, filtered=bool(data['selected_org']))['financial_orgs'], p)) for p in history]
+            data['has_financial_trend'] = any(row['has_costs'] or row['budget'] is not None for row in data['trend'])
+            data['financial_chart'] = [dict(month=str(row['period']),
+                cost=row['cost'] if row['has_costs'] else None, budget=row['budget']) for row in data['trend']]
+        else:
+            from .data_checks import overview_tasks
+
+            data.update(overview_tasks(request.user, data['orgs'], period, data['selected_org']))
+    return page(request, 'overview' if detailed else 'overview_home', data)
 
 
 @login_required
@@ -232,6 +282,11 @@ def targets(request):
         posted_unit = RevenueUnit.objects.filter(pk=request.POST['unit']).first()
         chosen = str(posted_unit.parent_id) if posted_unit and posted_unit.parent_id else ''
     if chosen and (not chosen.isdigit() or not any(str(row['unit'].pk) == chosen for row in teams)):
+        if request.method == 'GET' and chosen.isdigit() and RevenueUnit.objects.filter(
+                pk=chosen, is_team=True, created_in_staffing=True).exists():
+            query = request.GET.copy()
+            query.pop('team')
+            return redirect(request.path + ('?' + query.urlencode() if query else ''))
         raise BadRequest('团队编号格式错误或团队不存在。')
     selected_team = next((row for row in teams if str(row['unit'].pk) == chosen), teams[0] if teams else None)
     for row in teams + unassigned:
@@ -267,6 +322,9 @@ def headcount(request):
 @require_GET
 def staffing_planning(request):
     from .staffing_dashboard import dashboard_context
+    from .models import StaffingDepartment
+    if not StaffingDepartment.objects.exists() and (request.user.is_superuser or request.user.revenueteamaccess_set.exists()):
+        return redirect('directory_registration')
     data = context(request, 'headcount')
     return page(request, 'staffing_dashboard', dashboard_context(request, data))
 
@@ -376,6 +434,19 @@ def budget_simulation(request):
 
 
 @login_required
+def budget_edit(request):
+    from .budget_editor import edit
+    return edit(request, context(request, 'budgets'))
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def budget_release(request):
+    from .budget_release import workspace
+    return workspace(request, context(request, 'budgets') | {'budget_release_view': True})
+
+
+@login_required
 def planning_upload(request, kind):
     from . import planning_uploads as uploads
     if kind not in uploads.LABELS:
@@ -388,12 +459,14 @@ def planning_upload(request, kind):
         query = request.GET.urlencode()
         return redirect(reverse('planning_upload', args=['staffing_budget']) + ('?' + query if query else ''))
     bundle_pages = {'headcount': ('staffing_planning', '编制测算'),
-                    'budgets': ('budgets', '人员预算'), 'imports': ('imports', '数据导入')}
+                    'budgets': ('budgets', '年度测算预算'), 'imports': ('imports', '数据导入')}
     source = request.GET.get('source', 'imports')
     if source not in bundle_pages:
         source = 'imports'
     section = source if kind == 'staffing_budget' else 'budgets' if kind == 'personnel_budget' else 'targets' if kind == 'revenue_goals' else 'headcount'
     data = context(request, section)
+    budget_only = kind == 'staffing_budget' and source == 'budgets'
+    data['budget_only'] = budget_only
     batch = None
     batch_id = request.POST.get('batch') if request.POST.get('action') == 'commit' else request.GET.get('batch')
     if batch_id:
@@ -434,9 +507,15 @@ def planning_upload(request, kind):
     if request.GET.get('download') == '1':
         if not data['period']:
             raise BadRequest('请先选择已建立的月份。')
-        response = HttpResponse(uploads.workbook_bytes(request.user, kind, data['period']),
+        if budget_only:
+            from .roster_budget import workbook
+            content = workbook(request.user, data['period'], from_roster=request.GET.get('from_roster') == '1')
+        else:
+            content = uploads.workbook_bytes(request.user, kind, data['period'])
+        response = HttpResponse(content,
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-        response['Content-Disposition'] = f'attachment; filename="{kind}.xlsx"'
+        filename = f'annual-personnel-budget-{data["period"].month.year}' if budget_only else kind
+        response['Content-Disposition'] = f'attachment; filename="{filename}.xlsx"'
         return response
     if request.method == 'POST':
         try:
@@ -456,7 +535,12 @@ def planning_upload(request, kind):
             upload = request.FILES.get('file')
             if not upload:
                 raise ValidationError('请选择Excel文件。')
-            batch = uploads.preview(request.user, upload, kind, data['period'], request.POST.get('version', '').strip())
+            version = request.POST.get('version', '').strip()
+            if budget_only:
+                from .planning_bundle import preview
+                batch = preview(request.user, upload, data['period'], version, budget_only=True)
+            else:
+                batch = uploads.preview(request.user, upload, kind, data['period'], version)
             return redirect(reverse('planning_upload', args=[kind]) + upload_query + f'&batch={batch.pk}')
         except ValidationError as exc:
             messages.error(request, '；'.join(exc.messages))
@@ -468,6 +552,8 @@ def planning_upload(request, kind):
     if kind == 'staffing_budget' and batch:
         from .planning_bundle import SHEETS, headers as bundle_headers
         for part, title in SHEETS.items():
+            if budget_only and part not in batch.metadata['parts']:
+                continue
             part_headers = bundle_headers(part)
             records = batch.metadata['parts'].get(part, {}).get('preview_rows', [])
             sections.append({'title': title, 'headers': part_headers,
@@ -577,7 +663,7 @@ def parse_upload(upload):
 
 
 def authorized_batch(request, batch_id):
-    batches = ImportBatch.objects.exclude(kind__in=['employee_export', 'employee_upload'])
+    batches = ImportBatch.objects.exclude(kind__in=['employee_export', 'employee_upload', 'staffing_directory', 'staffing_members'])
     if request.method in {'GET', 'HEAD'} and shared_test_data(request.user):
         return get_object_or_404(batches, pk=batch_id)
     batch = get_object_or_404(batches, pk=batch_id, owner=request.user)
@@ -652,6 +738,8 @@ def imports(request):
         else:
             stats = dict(batch.metadata,errors=importing.batch_errors(request.user, batch))
             headers = importing.TEMPLATES[batch.kind][1]
+            if batch.kind == 'cost' and any(row.get(cost_workbooks.OCCURRENCE_COLUMN) for row in batch.rows):
+                headers = [*headers, cost_workbooks.OCCURRENCE_COLUMN]
         data.update(stats,batch=batch,kind=batch.kind,preview_headers=headers,
                     preview_rows=[dict(row=row.get('_row',index),sheet=row.get('_sheet','CSV'),cells=[row.get(h,'') for h in headers], decision=batch.metadata.get('decisions',{}).get(cost_workbooks.row_key(row,index),{})) for index,row in enumerate(batch.rows[:30],2) if not row.get('_summary_only')])
         data['no_cost_changes'] = (batch.kind == 'cost' and not data['errors'] and
@@ -701,6 +789,7 @@ def import_template(request):
         raise BadRequest('无效模板类型')
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
+    from .workbook_styles import add_fill_instructions, mark_columns, mark_reference_sheet
     book = Workbook()
     guide = book.active
     guide.title = '使用说明'
@@ -715,18 +804,21 @@ def import_template(request):
         ['对应科目编码与名称可在“目标与标准”的成本科目字典中查询。'],
     ]:
         guide.append(row)
+    add_fill_instructions(guide)
+    guide.append(['「组织目录」和「科目目录」（如有）由系统生成，仅供核对，无需填写。'])
     guide.column_dimensions['A'].width = 110
     sheet_name,headers = importing.TEMPLATES[kind]
     cost_rows = []
     if kind == 'cost':
         scope = context(request, 'imports', salary=True)
         headers, cost_rows = cost_workbooks.template_data(scope['orgs'], scope['period'])
-        guide.append(['人员成本表每人每部门一行，费用横向填写；已带出所选月份和组织的已有余额。跨部门费用分别保留。'])
+        guide.append(['本表带出所选月份和组织的已有余额。同一人员、部门、发生日期的费用横向填写。'])
+        guide.append(['发生日期填 YYYY-MM-DD，留空按月。每个工号和科目在同一归属月内须统一按日或按月，重报替换对应余额。'])
         guide.append(['空白费用单元格表示不修改；填0表示清零；合计列仅供核对，导入时重新计算。'])
         guide.append(['调减或更改共享费用须填写备注依据；无需填写科目编码或是否分摊。可按科目目录增加费用列。'])
         guide.append(['单位社保、个人社保、单位公积金、个人公积金分别填写；工资按应发税前口径。个人缴纳部分仅核对，不额外计入企业成本。'])
         guide.append(['企业养老、医疗等社保分项统一合并至单位社保总额；历史分项可在全部明细查看，不再单独上传。'])
-        guide.append(['本表只编辑月度成本；本表企业成本合计不含另行登记的补充费用。完整成本请在系统“成本明细”查看。'])
+        guide.append(['本表企业成本合计不含另行登记的补充费用。完整成本请在系统“成本明细”查看。'])
         guide.append(['工资表外的单笔支出请在系统“补充费用”录入，或使用该入口的费用编辑表批量上传；已登记的费用请修改原单，勿重复填写。'])
     if kind == 'headcount':
         headers = ['版本号','期间','组织编码','组织名称','岗位编码','岗位名称','职级','编制数','在编数','缺口','编制达成率','测算方法','状态','备注']
@@ -740,10 +832,11 @@ def import_template(request):
                 if isinstance(cell.value, str):
                     cell.data_type = 's'
             total_column = headers.index('本表企业成本合计 / 元') + 1
+            first_cost = len(cost_workbooks.IDENTITY) + 2
             company_cells = [f'{get_column_letter(index + 1)}{sheet.max_row}' for index, name in enumerate(headers)
-                if index >= 5 and index + 1 < total_column and name not in cost_workbooks.PERSONAL]
+                if first_cost <= index + 1 < total_column and name not in cost_workbooks.PERSONAL]
             sheet.cell(sheet.max_row, total_column, '=SUM(' + ','.join(company_cells) + ')')
-            for column in range(6, total_column + 1):
+            for column in range(first_cost, total_column + 1):
                 sheet.cell(sheet.max_row, column).number_format = '#,##0.00'
         book.active = book.index(sheet)
         sheet.auto_filter.ref = sheet.dimensions
@@ -758,6 +851,7 @@ def import_template(request):
                 cell.data_type = 's'
         for column in ['A', 'B', 'C']:
             dictionary.column_dimensions[column].width = 30
+        mark_reference_sheet(dictionary)
     if kind == 'people':
         scope = context(request,'imports')
         snapshots = Assignment.objects.filter(period=scope['period'],organization__in=scope['orgs']).select_related('employee','organization').order_by('organization__code','employee__number')
@@ -796,6 +890,15 @@ def import_template(request):
         cell.font = Font(color='FFFFFF', bold=True)
         cell.fill = PatternFill('solid', fgColor='247D82')
         directory.column_dimensions[cell.column_letter].width = 26
+    if kind == 'cost':
+        mark_columns(sheet, reference=['本表企业成本合计 / 元'], prefilled=cost_workbooks.IDENTITY)
+    elif kind == 'people':
+        mark_columns(sheet, prefilled=['期间', '组织编码', '工号', '姓名'])
+    elif kind == 'headcount':
+        mark_columns(sheet, reference=['在编数', '缺口', '编制达成率'])
+    else:
+        mark_columns(sheet, reference=['年度薪酬预算', '年度合计'] if kind == 'annual' else [])
+    mark_reference_sheet(directory)
     output = io.BytesIO()
     book.save(output)
     response = HttpResponse(output.getvalue(),content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
@@ -810,6 +913,36 @@ def scoped_lines(data):
 @login_required
 def costs(request):
     data = context(request, 'costs', salary=True)
+    if request.GET.get('view') != 'details':
+        populate_period_analysis(request, data, allow_dates=True)
+        if data['time_windows']:
+            start, end = data['time_form'].cleaned_data['window']
+            by_date = data['date_report']
+            departments = reports.period_department_rows(data['orgs'], start, end, by_date=by_date)
+            prior = data['time_windows'][1]
+            previous_departments = (reports.period_department_rows(data['orgs'], prior['start'], prior['end'], by_date=by_date)
+                if by_date or prior['rows'] else [])
+            reports.compare_department_periods(departments, previous_departments, by_date=by_date)
+            data['period_departments'] = departments
+            data['period_has_notes'] = any(row['missing'] or row['average'] == 0 or row['undated']
+                or (by_date and (row['prior_undated'] or row['prior_missing'])) for row in departments)
+            data['show_yoy'] = any(metric['previous'] is not None
+                for row in departments for metric in row['comparison'].values())
+            yoy_rates = [{field: metric['rate'] for field, metric in row['comparison'].items()} for row in departments]
+            if any(rate is not None for row in yoy_rates for rate in row.values()):
+                data['department_yoy_chart'] = yoy_rates
+            if any(row['revenue'] is not None or row['cost'] is not None for row in departments):
+                data['department_chart'] = [dict(label=row['organization'].name, revenue=row['revenue'],
+                    cost=row['cost'], per_capita=row['per_capita'], per_cost=row['per_cost']) for row in departments]
+            data['cost_monthly_windows'] = [window for window in data['time_windows'] if any(
+                row['has_costs'] or any(row[key] is not None for key in ('average', 'budget', 'revenue'))
+                for row in window['rows'])]
+            if by_date:
+                data['date_prior_has_data'] = any(row['revenue'] is not None or row['cost'] is not None
+                    for row in previous_departments)
+        if data['time_form']['mode'].value() != 'month' or data['time_form'].errors:
+            data['cost_period_report'] = True
+            return page(request, 'costs', data)
     if data['period']:
         comparison_orgs = data['orgs']
         if request.GET.get('view') == 'details':
@@ -907,10 +1040,40 @@ def export_costs(request):
         writer.writerow([csv_safe(v) for v in [data['period'], line.organization.name,
                 line.employee.number if line.employee else '', line.employee.name if line.employee else '待分摊',
                 line.item, line.amount, line.get_kind_display(), line.source_system, line.source_id, line.batch_id, line.source_row, line.note,
-                line.source_document, line.expense.occurred_on if line.expense_id else '']])
+                line.source_document, line.expense.occurred_on if line.expense_id else line.occurred_on]])
         count += 1
     Audit.objects.create(user=request.user, action='导出成本明细', detail={'period': str(data['period']), 'rows': count, 'orgs': list(data['orgs'].values_list('pk', flat=True))})
     return response
+
+
+def populate_period_analysis(request, data, *, allow_dates=False):
+    filters = request.GET.copy()
+    filters.setdefault('mode', 'month')
+    if data['period']:
+        filters.setdefault('month', str(data['period']))
+    form = TimeAnalysisForm(filters if data['period'] or 'mode' in request.GET or 'month' in request.GET
+        else None, initial={'mode': 'month'}, allow_dates=allow_dates)
+    windows = []
+    by_date = False
+    if form.is_valid():
+        start, end = form.cleaned_data['window']
+        by_date = form.cleaned_data['mode'] == 'dates'
+        def last_year(day):
+            year = day.year - 1
+            return day.replace(year=year, day=min(day.day, monthrange(year, day.month)[1]))
+
+        orgs = list(data['orgs'])
+        for title, first, last in (
+            ('本期', start, end),
+            ('去年同期', last_year(start), last_year(end)),
+        ):
+            rows = [] if by_date else [dict(period=period, **reports.summary(orgs, period))
+                for period in Period.objects.filter(month__range=(first, last))]
+            for row in rows:
+                row['cost_complete'] = bool(orgs) and row['cost_organizations'] == len(orgs)
+            windows.append(dict(title=title, start=first, end=last, rows=rows))
+    data.update(time_form=form, time_windows=windows, date_report=by_date,
+        org_options=organizations(request.user, salary=True, shared=data['shared_test_data']))
 
 
 @login_required
@@ -920,6 +1083,9 @@ def analysis(request):
     if dimension not in ['organization', 'time', 'people', 'cost', 'business']:
         return HttpResponseBadRequest('无效的分析维度')
     data['dimension'] = dimension
+    if dimension == 'time':
+        populate_period_analysis(request, data)
+        return page(request, 'analysis', data)
     if data['period']:
         period = data['period']
         if dimension == 'organization':
@@ -930,7 +1096,6 @@ def analysis(request):
         data['selected_business'] = request.GET.get('business', '')
         data['business_details'] = [dict(detail, business=row['business']) for row in data['business']['rows']
                                     if row['business'] == data['selected_business'] for detail in row['details']]
-        data['time_rows'] = [dict(period=p, **reports.summary(data['orgs'], p)) for p in Period.objects.filter(month__lte=period.month)[:12]]
         lines = scoped_lines(data)
         data['cost_rows'] = lines.values('item', 'kind').annotate(amount=Sum('amount')).order_by('kind', 'item')
         data['people_rows'] = lines.values('employee_id', 'employee__number', 'employee__name', 'organization__name').annotate(amount=Sum('amount')).order_by('-amount')

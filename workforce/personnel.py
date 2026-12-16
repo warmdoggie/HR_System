@@ -1,4 +1,5 @@
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import messages
@@ -7,7 +8,10 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.dateparse import parse_date
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -44,7 +48,10 @@ def latest_movement(member):
 
 
 def current_terms(member):
-    latest = latest_movement(member)
+    return movement_terms(latest_movement(member))
+
+
+def movement_terms(latest):
     return dict(last_event=latest.pk if latest else 0,
         previous_status=latest.after.get('employment_status', '') if latest else '',
         previous_grade=latest.after.get('job_grade', '') if latest else '',
@@ -96,17 +103,25 @@ class MovementForm(forms.Form):
     department = forms.ModelChoiceField(label='新业务组', queryset=StaffingDepartment.objects.none())
     position = forms.CharField(label='新岗位', max_length=80)
     job_grade = forms.CharField(label='新职级', max_length=30, required=False)
+    business_level = forms.ChoiceField(label='新业务等级', choices=[('', '待补充'), *StaffingMember.LEVELS], required=False)
     new_salary = forms.DecimalField(label='新月薪（元）', max_digits=12, decimal_places=2, min_value=Decimal('0'), required=False)
     reason = forms.CharField(label='原因及批准依据', max_length=1000, widget=forms.Textarea(attrs={'rows': 3}))
 
     def __init__(self, *args, departments, salary, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['department'].queryset = departments.filter(is_active=True)
+        if self.data.get('kind', self.initial.get('kind')) in {'transfer', 'departure'}:
+            self.fields['position'].required = False
         if not salary:
             for name in ['old_salary', 'new_salary']:
                 self.fields[name].disabled = True
                 self.fields[name].widget = forms.HiddenInput()
                 self.initial.pop(name, None)
+
+    def clean_business_level(self):
+        if self.data.get('kind') != 'transfer' or 'business_level' not in self.data:
+            return self.initial['business_level']
+        return self.cleaned_data['business_level']
 
     def clean(self):
         values = super().clean()
@@ -144,10 +159,11 @@ def register_movement(user, member, values):
         raise MemberChanged('人员资料或异动流水已更新，请重新选择人员后登记。')
     if member.left_on or latest and latest.kind == 'departure':
         raise ValidationError('该人员已离职，不能继续办理在职异动。')
-    salary = can_read_salary(user, [member.roster.department, target])
+    related = [latest.from_department, latest.to_department] if latest else []
+    salary = can_read_salary(user, [member.roster.department, target, *related])
     if not salary and (values['kind'] == 'salary' or values.get('old_salary') is not None or values.get('new_salary') is not None):
         raise PermissionDenied('记录月薪需要原、新组织的薪酬明细权限。')
-    terms = current_terms(member)
+    terms = movement_terms(latest)
     for key in ['previous_status', 'previous_grade', 'old_salary']:
         if key == 'old_salary' and not salary:
             continue
@@ -161,11 +177,12 @@ def register_movement(user, member, values):
     grade_changed = values['job_grade'] != values['previous_grade']
     if kind in ['regularization', 'salary', 'departure'] and (assignment_changed or grade_changed):
         raise ValidationError('本次类型不能同时调整组织、岗位或职级；请使用调岗或晋升。')
-    if kind == 'transfer' and not assignment_changed:
-        raise ValidationError('调岗须变更部门或岗位。')
+    level = values.get('business_level', member.business_level)
+    if kind == 'transfer' and not assignment_changed and level == member.business_level:
+        raise ValidationError('调岗须变更部门、岗位或业务等级。')
     payload = dict(period=period, department=target, member=member.pk, version=member.version,
         name=member.name, employee_number=member.employee_number, position=values['position'],
-        business_level=member.business_level, effective_on=day, reason=values['reason'], change_kind=kind)
+        business_level=level, effective_on=day, reason=values['reason'], change_kind=kind)
     return save_member(user, payload, update=True, ledger=values)
 
 
@@ -196,6 +213,7 @@ def display_record(user, row):
 def workspace(request):
     from .views import context
     data = context(request, 'movements')
+    inline = request.headers.get('X-Roster-Editor') == '1'
     data['shared_test_data'] = False
     departments = allowed_departments(request.user)
     rows = visible_records(request.user).filter(period=data['period'])
@@ -211,20 +229,41 @@ def workspace(request):
         rows = rows.filter(kind=kind)
     members = StaffingMember.objects.filter(roster__department__in=departments, roster__period=data['period'],
         left_on__isnull=True).select_related('roster__department__team', 'roster__department__organization', 'employee').order_by('name', 'pk')
+    if data['selected_org']:
+        members = members.filter(roster__department__organization_id=data['selected_org'])
     selected_id = request.POST.get('member') if request.method == 'POST' else request.GET.get('member')
     member = get_object_or_404(members, pk=selected_id) if selected_id and str(selected_id).isdigit() else None
     picker_departments = departments.filter(pk__in=members.values('roster__department_id')).order_by('team__name', 'group', 'name')
     picker_department = request.GET.get('picker_department', str(member.roster.department_id) if member else '')
     form, status = None, 200
+    salary_departments = set()
     editable = can_register(request.user)
     if request.method == 'POST' and not editable:
         raise PermissionDenied('仅授权 HR 专员、HRBP 或管理员可登记异动。')
     if request.method == 'POST' and (member is None or request.POST.get('action', 'register') != 'register'):
         return render(request, 'workforce/movements.html', data | {'errors': ['请选择有效人员和登记操作。']}, status=400)
     if member:
-        salary = can_read_salary(request.user, [member.roster.department])
+        if member.employee_id and editable:
+            from .employee_profiles import require_employee_scope
+            require_employee_scope(request.user, member.employee)
+        salary_orgs = organizations(request.user, salary=True)
+        salary_departments = set(departments.filter(organization__in=salary_orgs).values_list('pk', flat=True))
+        latest = latest_movement(member)
+        related = [latest.from_department, latest.to_department] if latest else []
+        salary = member.roster.department_id in salary_departments and (
+            not latest or can_read_salary(request.user, related))
         initial = dict(member=member.pk, version=member.version, department=member.roster.department_id,
-            position=member.position, **current_terms(member))
+            position=member.position, business_level=member.business_level, **movement_terms(latest))
+        move_type = request.GET.get('move_type')
+        if move_type in {'transfer', 'departure'}:
+            initial['kind'] = move_type
+        if request.GET.get('effective_on'):
+            try:
+                day = parse_date(request.GET['effective_on'])
+                if day is not None:
+                    initial['effective_on'] = effective_day(member.roster.period, day)
+            except (ValueError, ValidationError):
+                pass
         initial.update(job_grade=initial['previous_grade'], new_salary=initial['old_salary'])
         form = MovementForm(request.POST if request.method == 'POST' else None, initial=initial,
                             departments=departments, salary=salary)
@@ -239,14 +278,23 @@ def workspace(request):
                     status = 409 if isinstance(exc, MemberChanged) else 400
                 else:
                     messages.success(request, '人事异动已登记，原始流水已保留。')
-                    return redirect(f'/movements/?month={data["period"]}')
+                    if inline:
+                        return JsonResponse({'saved': True})
+                    return redirect(reverse('movements') + '?' + urlencode(
+                        dict(month=str(data['period']), org=data['selected_org'])))
             else:
                 status = 400
+    if inline:
+        if not editable or not member or not member.employee_id or data['period'].closed:
+            raise PermissionDenied
+        return render(request, 'workforce/movement_editor.html', dict(selected_member=member,
+            form=form, form_salary=salary, salary_departments=sorted(salary_departments)), status=status)
     pagination = Paginator(rows, 30).get_page(request.GET.get('page'))
     records = [display_record(request.user, row) for row in pagination]
     data.update(records=records, pagination=pagination, search=query, selected_kind=kind,
         picker_departments=picker_departments, picker_department=picker_department,
         picker_search=request.GET.get('picker_q', '').strip()[:100],
         movement_kinds=PersonnelMovement.KINDS, members=members, selected_member=member,
-        form=form, editable=editable, form_salary=bool(member and salary))
+        form=form, editable=editable, form_salary=bool(member and salary),
+        salary_departments=sorted(salary_departments))
     return render(request, 'workforce/movements.html', data, status=status)

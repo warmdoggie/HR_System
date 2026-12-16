@@ -16,6 +16,7 @@ from openpyxl.styles import Font, PatternFill
 
 from . import expenses, models as m
 from .services import open_period, organizations
+from .workbook_styles import add_fill_instructions, mark_columns, mark_reference_sheet
 
 
 HEADERS = {
@@ -38,8 +39,10 @@ def workbook(user, period, orgs):
         ['发生日期可早于归属月份；归属月份以本页选择为准。不同月份请分别上传。'],
         ['删除工作表中的一行不会删除系统记录；作废请打开原费用单填写依据。'],
         ['仅包含当前授权范围内可完整查看的未作废费用单；编号、版本、目录请保留。'],
+        ['「科目目录」和「组织目录」由系统生成，仅供核对，无需填写。'],
     ]:
         guide.append(row)
+    add_fill_instructions(guide)
     for name, headers in HEADERS.items():
         book.create_sheet(name).append(headers)
     labels = {value: key for key, value in MODES.items()}
@@ -73,6 +76,10 @@ def workbook(user, period, orgs):
             for cell in column:
                 if isinstance(cell.value, str):
                     cell.data_type = 's'
+    mark_columns(book['补充费用'], reference=['版本'], prefilled=['费用单号'])
+    mark_columns(book['分摊明细'])
+    mark_reference_sheet(catalog)
+    mark_reference_sheet(directory)
     output = io.BytesIO()
     book.save(output)
     return output.getvalue()

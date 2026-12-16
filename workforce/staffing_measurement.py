@@ -24,9 +24,7 @@ def measurement_details(method, inputs, *, basis='', version='', source=''):
                 suggested=result['suggested'], equation=result['equation'])
 
 
-class StaffingMeasurementForm(forms.Form):
-    department = forms.ModelChoiceField(queryset=StaffingDepartment.objects.all())
-    period = forms.ModelChoiceField(queryset=Period.objects.all())
+class MeasurementInputsForm(forms.Form):
     method = forms.ChoiceField(choices=[('ratio', '比例法'), ('hours', '工时法')])
     action = forms.ChoiceField(choices=[('calculate', '计算'), ('save', '保存测算')])
     basis = forms.CharField(label='测算依据', max_length=2000, required=False)
@@ -38,6 +36,11 @@ class StaffingMeasurementForm(forms.Form):
         for name in self.parameters:
             self.fields[name] = deepcopy(StaffingSimulationForm.base_fields[name])
         self.fields['basis'].required = self.data.get('action') == 'save'
+
+
+class StaffingMeasurementForm(MeasurementInputsForm):
+    department = forms.ModelChoiceField(queryset=StaffingDepartment.objects.all())
+    period = forms.ModelChoiceField(queryset=Period.objects.all())
 
 
 @transaction.atomic
@@ -53,7 +56,7 @@ def measure_staffing(user, values):
     if department.revenue_unit_id:
         raise ValidationError('该部门按目标倒推法测算，请在目标与标准模块维护同月目标。')
     inputs = {name: str(values[name]) for name in PARAMETERS[values['method']]}
-    result = measurement_details(values['method'], inputs, basis=values['basis'])
+    result = measurement_details(values['method'], inputs, basis=values['basis'] or '')
     if values['action'] == 'save':
         saved = StaffingMeasurement.objects.filter(department=department, period=period).first()
         version = saved.updated_at.isoformat() if saved else ''
@@ -61,8 +64,8 @@ def measure_staffing(user, values):
             raise ValidationError('测算参数已被其他操作更新，请刷新页面后重新编辑。')
         before = measurement_details(saved.method, saved.inputs, basis=saved.basis) if saved else {}
         saved, _ = StaffingMeasurement.objects.update_or_create(department=department, period=period,
-            defaults=dict(method=values['method'], inputs=inputs, basis=values['basis']))
-        result.update(version=saved.updated_at.isoformat(), source='本月已保存')
+            defaults=dict(method=values['method'], inputs=inputs, basis=before.get('basis', '') if values['basis'] is None else values['basis']))
+        result.update(basis=saved.basis, version=saved.updated_at.isoformat(), source='本月已保存')
         Audit.objects.create(user=user, action='保存编制测算', detail=dict(department=department.pk,
             period=period.pk, month=str(period), name=department.name, before=before, after=result))
     return result

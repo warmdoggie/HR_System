@@ -2,7 +2,7 @@
 {% block toolbar %}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/overview.css' %}"><script src="{% static 'workforce/vendor/echarts-5.6.0.min.js' %}" defer></script><script src="{% static 'workforce/overview.js' %}" defer></script><script src="{% static 'workforce/overview-structure.js' %}" defer></script>{% endblock %}
 {% block content %}<div class="overview-page ov-dashboard">
-<div class="page-heading"><div><h1>经营概览</h1><form method="get" class="ov-month"><label class="sr-only" for="overview-month">经营月份</label><select id="overview-month" name="month" onchange="this.form.requestSubmit()">{% for p in periods %}<option value="{{ p }}" {% if p.pk == period.pk %}selected{% endif %}>{{ p }}</option>{% empty %}<option value="">尚未建立月份</option>{% endfor %}</select>{% if selected_org %}<input type="hidden" name="org" value="{{ selected_org }}">{% endif %}<noscript><button class="small secondary">切换月份</button></noscript></form></div>{% if can_salary %}<a class="button" href="{% url 'imports' %}{{ query }}&amp;kind=cost">导入实际成本</a>{% endif %}</div>
+<div class="page-heading"><div><h1>经营明细</h1><form method="get" class="ov-month"><input type="hidden" name="view" value="details"><label class="sr-only" for="overview-month">经营月份</label><select id="overview-month" name="month" onchange="this.form.requestSubmit()">{% if missing_month %}<option value="{{ missing_month }}" selected>{{ missing_month }} 未建立</option>{% endif %}{% for p in periods %}<option value="{{ p }}" {% if p.pk == period.pk %}selected{% endif %}>{{ p }}</option>{% empty %}<option value="">尚未建立月份</option>{% endfor %}</select>{% if selected_org %}<input type="hidden" name="org" value="{{ selected_org }}">{% endif %}<noscript><button class="small secondary">切换月份</button></noscript></form></div><a class="button secondary" href="{% url 'overview' %}{{ query }}">返回经营概览</a></div>
 {% if period %}
 <section class="ov-metrics" aria-label="关键指标">
   <div class="ov-metric ov-metric-primary"><a href="{% url 'staffing_planning' %}{{ query }}">登记在岗 <span aria-hidden="true">↗</span></a><strong>{{ operations.staffing.people|compact }}<small>人</small></strong><p>已核定 {{ operations.staffing.approved|compact }} 人{% if operations.staffing.missing_approvals %} · {{ operations.staffing.missing_approvals }} 组待核定{% endif %}</p></div>
@@ -67,6 +67,6 @@
   </section>
 </div>
 
-<details class="ov-details" id="operating-details"><summary><span>业务组经营明细 <small>{{ operations.rows|length }} 组</small></span><span class="ov-expand-hint">展开 / 收起</span></summary>{% include 'workforce/operating_table.html' %}</details>
+<details class="ov-details" id="operating-details"><summary><span>业务组经营明细 <small>{{ operations.rows|length }} 组</small></span><span class="ov-expand-hint">展开 / 收起</span></summary>{% include 'workforce/operating_table.html' with hide_monthly_budget=True %}</details>
 {% else %}<section class="card empty"><h2>从第一个经营月份开始</h2><p>请建立经营月份，再导入业务组、人员、编制和预算。</p>{% if user.is_staff %}<a class="button" href="/admin/">建立基础资料</a>{% endif %}</section>{% endif %}
 </div>{% endblock %}

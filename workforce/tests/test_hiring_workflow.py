@@ -1,8 +1,10 @@
-from datetime import date
+from datetime import date, datetime
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase
+from django.utils import timezone
 
 from workforce.models import (AccountApplication, Audit, Organization, Period, Plan, RevenueTeamAccess, StaffingApproval,
                               StaffingDepartment, StaffingMember, StaffingRequest, StaffingRoster)
@@ -10,6 +12,8 @@ from workforce.models import (AccountApplication, Audit, Organization, Period, P
 
 class HiringWorkflowTests(TestCase):
     def setUp(self):
+        self.enterContext(patch('django.utils.timezone.now',
+                                return_value=timezone.make_aware(datetime(2026, 11, 20, 12))))
         self.period = Period.objects.create(month=date(2026, 11, 1))
         self.department = StaffingDepartment.objects.get(name='美洲业务组')
         self.applicant = self.user('HR经办', 'hr')
@@ -36,6 +40,23 @@ class HiringWorkflowTests(TestCase):
             kind='recruitment', position='业务员', count=1, reason='补充人员', approver=self.reviewer,
             job_description='客户开发及订单跟进')
         return StaffingRequest.objects.create(**(values | overrides))
+
+    def test_inbox_distinguishes_no_work_from_no_matches(self):
+        self.client.force_login(self.reviewer)
+        empty = self.client.get('/hiring/?view=inbox')
+        self.assertNotContains(empty, 'class="hiring-requests"')
+        self.assertNotContains(empty, 'role="search"')
+        self.assertContains(empty, '暂无待审批申请')
+
+        self.submit()
+        filtered = self.client.get('/hiring/?view=inbox&q=设计')
+        self.assertContains(filtered, 'role="search"')
+        self.assertContains(filtered, '清除搜索')
+        self.assertNotContains(filtered, '暂无待审批申请')
+        inbox = self.client.get('/hiring/?view=inbox')
+        self.assertContains(inbox, '业务员')
+        self.assertContains(inbox, '查看并审批')
+        self.assertNotContains(inbox, '暂无待审批申请')
 
     def test_named_reviewer_receives_inbox_and_other_reviewer_cannot_decide(self):
         application = self.submit()

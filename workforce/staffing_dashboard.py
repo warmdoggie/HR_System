@@ -1,8 +1,10 @@
 from calendar import monthrange
 from datetime import date
+from urllib.parse import urlencode
 
 from django.db.models import Count, Prefetch, Q, Sum
 from django.http import Http404
+from django.urls import reverse
 from django.utils import timezone
 
 from .forms import StaffingSimulationForm
@@ -25,17 +27,22 @@ MANAGEMENT_GROUPS = ['事业部 / 部门管理', '事业部管理']
 
 
 def division_catalogue(period, as_of=None):
+    from .staffing_people import prior_group_paths
     paths = dict(StaffingRoster.objects.filter(period=period).values_list('department_id', 'first_organization')) if period else {}
+    historical = prior_group_paths(period, paths, as_of)
     departments = StaffingDepartment.objects.select_related('team', 'revenue_unit')
     departments = departments.filter(Q(is_active=True) | Q(pk__in=paths))
-    departments = [row for row in departments if row.pk in paths or row.group not in MANAGEMENT_GROUPS]
+    departments = [row for row in departments if row.pk in paths or row.directory_confirmed or row.group not in MANAGEMENT_GROUPS]
     if as_of and period:
         future = {record.detail['department'] for record in Audit.objects.filter(action='增加部门/小组', detail__period=period.pk)
                   if record.detail.get('department') and (record.detail.get('effective_on') or timezone.localtime(record.created_at).date().isoformat()) > as_of.isoformat()}
         departments = [row for row in departments if row.pk not in future]
-    divisions = {row.pk: (paths.get(row.pk) or row.group or '待确认归属')
-                 if row.pk in paths or not paths or (row.revenue_unit_id and row.group)
-                 else UNASSIGNED for row in departments}
+    divisions = {}
+    for row in departments:
+        before = historical.get(row.pk, {})
+        row.reporting_team_name = before.get('team', row.team.name if row.team_id else None)
+        known = row.pk in paths or not paths or row.directory_confirmed or (row.revenue_unit_id and row.group)
+        divisions[row.pk] = before.get('division', paths.get(row.pk) or row.group or '待确认归属') if known else UNASSIGNED
     return departments, divisions
 
 
@@ -43,8 +50,8 @@ def division_choices(departments, divisions):
     team_labels = {'义乌 toB': 'B端', '义乌 toC': 'C端'}
     categories = {name: set() for name in divisions.values()}
     for row in departments:
-        if row.team_id:
-            categories[divisions[row.pk]].add(team_labels.get(row.team.name, row.team.name))
+        if row.reporting_team_name:
+            categories[divisions[row.pk]].add(team_labels.get(row.reporting_team_name, row.reporting_team_name))
     priorities = ['业务客户事业部', '渠道运营部', '产品项目事业部', '视觉设计事业部', '订单统筹事业部', '渠道运营事业部']
     category_order = ['B端', 'C端', '杭州', '公司/共享', '待确认目录']
     choices = []
@@ -57,6 +64,7 @@ def division_choices(departments, divisions):
 
 
 def dashboard_context(request, data):
+    from .personnel import can_register
     from .staffing_people import department_directory
     from .staffing_history import change_rows
     period = data['period']
@@ -105,6 +113,7 @@ def dashboard_context(request, data):
                            data['period'], data['orgs'], roster_allowed=True, roster_department_ids=visible_ids,
                            as_of=day if request.GET.get('date') else None)
     changes = change_rows(request.user, period, day, visible_ids)
+    movement_editor = can_register(request.user) and period and not period.closed
     for row in rows:
         if division != UNASSIGNED:
             row['group'] = division
@@ -115,9 +124,15 @@ def dashboard_context(request, data):
         row['measurement_editable'] = bool(row['approval_editable'] and not by_id[row['id']].revenue_unit_id)
         row['team_id'] = str(by_id[row['id']].team_id) if by_id[row['id']].team_id else 'shared'
         row['changes'] = changes.get(row['id'], [])
+        if movement_editor and row['can_edit']:
+            org_id = by_id[row['id']].organization_id
+            for person in row['people']:
+                query = urlencode(dict(month=str(period), org=org_id or '', member=person['id'],
+                                       move_type='transfer', effective_on=day.isoformat()))
+                person['movement_url'] = reverse('movements') + '?' + query
     selected = department.pk if department else next((row['id'] for row in rows if row['people']), rows[0]['id'])
     department = by_id[selected]
-    directory = department_directory(request.user, data['period'], shared=True)
+    directory = department_directory(request.user, data['period'], shared=True, as_of=day)
     directory = [dict(row, division=divisions[row['id']]) for row in directory if row['id'] in divisions]
     for row in directory:
         if row['name'] == row['group']:
@@ -131,6 +146,7 @@ def dashboard_context(request, data):
         staffing_team_id=team_id, staffing_departments=scoped,
         staffing_editable=selected in editable_ids,
         staffing_date=day, staffing_today=today, staffing_historical=day < today,
+        staffing_directory_editable=request.user.is_superuser or bool(editable_teams),
         staffing_request_editable=bool(editable_ids and period and not period.closed))
     return data
 
@@ -215,7 +231,8 @@ def department_rows(departments, period, organizations, *, roster_allowed=False,
             jobs = [dict(name=name, approved=count, actual=None) for name, count in sorted(planned.items())]
         people = (dated.get(roster.pk, {}).get('people', []) if as_of else [dict(
             id=member.pk, name=member.name, position=member.position, employee_number=member.employee_number,
-            level=member.business_level, version=member.version) for member in roster.members.all()]) if roster else []
+            level=member.business_level, salary_grade=member.salary_grade,
+            version=member.version) for member in roster.members.all()]) if roster else []
         identities = dict(historical_people)
         if roster:
             identities.update({member.pk: member for member in roster.members.all()})

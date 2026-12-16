@@ -55,3 +55,34 @@ if (picker) {
   });
   filterPeople();
 }
+
+function setupMovementForm(movementForm) {
+  const kind = movementForm.elements.kind;
+  const businessLevel = movementForm.querySelector('[data-movement-business-level]');
+  function updateMovementFields() {
+    businessLevel.hidden = kind.value !== 'transfer';
+    movementForm.elements.business_level.disabled = businessLevel.hidden;
+    movementForm.elements.position.required = !['transfer', 'departure'].includes(kind.value);
+  }
+  kind.addEventListener('change', updateMovementFields);
+  updateMovementFields();
+  const salaryNote = movementForm.querySelector('[data-movement-salary-note]');
+  if (salaryNote) {
+    const department = movementForm.elements.department;
+    const salaryDepartments = new Set(movementForm.dataset.salaryDepartments.split(','));
+    const salaryFields = movementForm.querySelectorAll('[data-movement-salary]');
+    function updateSalaryFields() {
+      const accessible = salaryDepartments.has(department.value);
+      salaryFields.forEach(field => {
+        field.hidden = !accessible;
+        field.querySelector('input').disabled = !accessible;
+      });
+      salaryNote.hidden = accessible;
+    }
+    department.addEventListener('change', updateSalaryFields);
+    updateSalaryFields();
+  }
+}
+
+const movementForm = document.querySelector('.movement-form');
+if (movementForm) setupMovementForm(movementForm);

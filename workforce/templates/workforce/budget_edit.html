@@ -1,0 +1,31 @@
+{% extends 'workforce/base.html' %}{% load static l10n %}
+{% block title %}维护年度测算预算 · HECI Team{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/budget-editor.css' %}">{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block content %}
+<div class="budget-editor">
+  <a href="{% url 'budgets' %}{{ query }}">← 返回年度测算预算</a>
+  <h1>维护年度测算预算</h1>
+  <form method="get" class="card budget-picker">
+    <input type="hidden" name="month" value="{{ period }}">
+    <label for="budget-group">{{ period.month.year }} 年度 · 选择业务组</label>
+    <select id="budget-group" name="group" required>
+      <option value="">请选择</option>
+      {% for g in groups %}<option value="{{ g.id|unlocalize }}" {% if g.id == group.id %}selected{% endif %}>{{ g.team }} / {{ g.group }} / {{ g.name }}</option>{% endfor %}
+    </select><button class="small secondary">查看预算</button>
+  </form>
+  {% if group %}
+  <form method="post" class="card budget-edit-form">{% csrf_token %}
+    <input type="hidden" name="token" value="{{ edit_token }}">
+    <h2>{{ group.group }} / {{ group.name }}</h2>
+    <p>核定 {{ quota|default_if_none:'—' }} 人 · 在岗 {{ actual|default_if_none:'—' }} 人{% if previous %} · 当前预算 {{ previous.version }}{% endif %}</p>
+    <p>按岗位和职级补充金额（元）。月薪合计填在编人员的合计数，中位值仅在计划招聘时填写。企业费率用小数，如 0.285。新增岗位可填在空白行。</p>
+    {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+    <div class="table-wrap"><table><thead><tr>{% for field in fields %}<th scope="col" id="budget-field-{{ forloop.counter0 }}">{{ field }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in rows %}<tr>{% for value in row %}<td><input aria-labelledby="budget-field-{{ forloop.counter0 }}" name="r{{ forloop.parentloop.counter0 }}_{{ forloop.counter0 }}" value="{{ value }}" {% if forloop.counter0 >= 2 %}type="number" min="0" step="{% if forloop.counter0 < 4 %}1{% elif forloop.counter0 == 6 %}0.0001{% else %}0.01{% endif %}"{% endif %}></td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+    {% if period.closed %}<p>该月份已关账。</p>{% else %}
+    <div class="budget-picker"><label for="budget-version">保存版本</label><input id="budget-version" name="version" value="{{ version }}" placeholder="填写新版本号" maxlength="50" required><button>保存小组预算</button></div>{% endif %}
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% load static hr %}
+{% needs_revenue_setup request as show_setup %}
+{% if show_setup %}
+<dialog class="revenue-setup" data-revenue-setup="{{ current_company.pk }}:{{ user.pk }}" aria-labelledby="revenue-setup-title" aria-describedby="revenue-setup-description">
+  <h2 id="revenue-setup-title">经营目标填报层级</h2>
+  <div id="revenue-setup-description">
+    <p>把<strong>负责汇报经营目标的层级</strong>登记为「大团队」，例如事业部或业务团队。团队总目标在这个层级填写。</p>
+    <p>可以只填团队总目标。需要细化到部门或业务组时，再手动填写下属目标。经营概览按已关联的业务组汇总实际营收。</p>
+    <p>如果不确定填报层级或看不到所属团队，请联系管理员。</p>
+  </div>
+  <form method="dialog" class="revenue-setup-actions">
+    {% if from_targets and user.is_superuser and not revenue_teams %}<a class="button secondary" data-revenue-setup-create href="{% url 'admin:workforce_revenueunit_add' %}">新建团队</a>{% endif %}
+    <button type="submit" autofocus>知道了</button>
+  </form>
+</dialog>
+<script src="{% static 'workforce/revenue-setup.js' %}" defer></script>
+{% endif %}

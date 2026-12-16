@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, time
 import csv
 import io
 from unittest.mock import patch
@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.utils import timezone
 
 from workforce.models import (Audit, Employee, Period, RevenueTeamAccess, StaffingApproval, StaffingDepartment,
                               StaffingMember, StaffingRequest, StaffingRoster)
@@ -18,6 +19,8 @@ class HiringContinuityTests(TestCase):
         clock = patch('django.utils.timezone.localdate', return_value=date(2026, 11, 20))
         clock.start()
         self.addCleanup(clock.stop)
+        self.enterContext(patch('django.utils.timezone.now',
+            side_effect=lambda: timezone.make_aware(datetime.combine(timezone.localdate(), time(12)))))
         self.period = Period.objects.create(month=date(2026, 11, 1))
         self.department = StaffingDepartment.objects.get(name='美洲业务组')
         self.applicant = get_user_model().objects.create_user('需求申请人')
@@ -101,6 +104,7 @@ class HiringContinuityTests(TestCase):
         hold = self.hold(application)
         next_period, _ = self.december()
         with patch('django.utils.timezone.localdate', return_value=date(2026, 12, 10)):
+            self.client.force_login(self.reviewer)
             page = self.client.get('/hiring/?month=2026-12')
             self.assertIn(application.pk, [a.pk for a in page.context['applications']])
             row = next(row for row in page.context['capacity_rows'] if row['department'].pk == self.department.pk)
@@ -188,8 +192,10 @@ class HiringContinuityTests(TestCase):
         self.december()
         with patch('django.utils.timezone.localdate', return_value=date(2026, 12, 10)):
             self.assertEqual(self.act(application, 'arrive', hold=hold, name='12月真实到岗', effective_on='2026-12-10').status_code, 302)
-            self.assertEqual(self.client.get('/hiring/?month=2026-11').context['arrivals'], 0)
-            self.assertEqual(self.client.get('/hiring/?month=2026-12').context['arrivals'], 1)
+            for span, requested, arrived in [('11', 1, 0), ('12', 0, 1), ('q3', 0, 0), ('q4', 1, 1), ('year', 1, 1)]:
+                with self.subTest(span=span):
+                    stats = self.client.get('/hiring/', {'view': 'stats', 'year': 2026, 'span': span}).context['totals']
+                    self.assertEqual((stats['requested'], stats['arrivals']), (requested, arrived))
 
     def test_carry_over_does_not_use_a_later_quota_to_rewrite_original_month(self):
         next_period, _ = self.december()
@@ -261,3 +267,53 @@ class HiringContinuityTests(TestCase):
                 process(self.reviewer, application.pk, 'arrive',
                     {'name': '不可在生效前到岗', 'effective_on': '2026-11-20'})
         self.assertEqual(application.arrivals.count(), 0)
+
+    def test_worklists_follow_requests_across_months_and_keep_history(self):
+        old = self.submit(status='completed', position='旧岗位')
+        cancelled = self.submit(status='cancelled')
+        rejected = self.submit(status='rejected')
+        active = self.submit(status='approved', position='设计师')
+        december, _ = self.december()
+        pending = self.submit(period=december.pk, position='平面设计师')
+        adjustment = self.submit(period=december.pk, kind='decrease')
+        coworker = self.submit(created_by=self.reviewer, status='completed')
+        self.period.closed = True
+        self.period.save()
+
+        def ids(view, **filters):
+            page = self.client.get('/hiring/', dict(view=view, month='2025-01', **filters))
+            self.assertEqual(page.status_code, 200)
+            return [a.pk for a in page.context['applications']]
+
+        self.assertEqual(ids('execution'), [pending.pk, active.pk])
+        self.assertEqual(ids('execution', q='设计', status='approved'), [active.pk])
+        self.assertEqual(ids('execution', status='history'), [coworker.pk, rejected.pk, cancelled.pk, old.pk])
+        self.assertEqual(ids('my'), [adjustment.pk, pending.pk, active.pk, rejected.pk, cancelled.pk, old.pk])
+        self.assertEqual(ids('adjustments'), [adjustment.pk])
+        self.client.force_login(self.reviewer)
+        self.assertEqual(ids('inbox', status='all'), [adjustment.pk, pending.pk])
+        self.assertEqual(ids('inbox', q='设计'), [pending.pk])
+
+    def test_statistics_count_effective_adjustments_and_respect_team_scope(self):
+        december, _ = self.december()
+        self.submit(kind='headcount_increase', effective_period=december, count=2,
+                    headcount_effect={'effective_on': '2026-12-01'}, status='completed')
+        self.submit(kind='decrease', status='rejected')
+        self.submit(count=3)
+        other = StaffingDepartment.objects.create(name='其他未授权组')
+        self.submit(department_id=other.pk, count=50)
+        for span, increase, requested in [('11', 0, 3), ('12', 2, 0), ('year', 2, 3)]:
+            totals = self.client.get('/hiring/', dict(view='stats', year=2026, span=span)).context['totals']
+            self.assertEqual((totals['increases'], totals['reductions'], totals['requested']), (increase, 0, requested))
+
+    def test_overview_inbox_includes_pending_work_from_other_months(self):
+        december, _ = self.december()
+        request = self.submit(period=december.pk, kind='decrease')
+        with patch('django.utils.timezone.localdate', return_value=date(2026, 12, 10)):
+            self.client.force_login(self.reviewer)
+            home = self.client.get('/?month=2026-11')
+            self.assertEqual(home.context['review_count'], 1)
+            task = home.context['tasks'][0]
+            self.assertNotIn('month=', task['url'])
+            page = self.client.get(task['url'])
+        self.assertEqual(page.context['selected_application'], request)

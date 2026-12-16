@@ -1,0 +1,8 @@
+{% if not current_period %}
+  <div class="hiring-period-action">
+    {% if user.is_staff and perms.workforce.add_period %}<span>办理前需建立本月</span>{% endif %}
+    {% include 'workforce/period_action.html' %}
+  </div>
+{% elif current_period.closed %}
+  <p class="hiring-form-note">{{ current_period }} 已关账</p>
+{% endif %}

@@ -81,7 +81,7 @@ class StaffingEmployeeLinkTests(TestCase):
 
     def test_uncertain_identity_stays_unlinked_without_creating_employee(self):
         before = Employee.objects.count()
-        for overrides in [dict(identity_number='', employee_number='LINK001'),
+        for overrides in [dict(identity_number='', employee_number='LINK001', name='工号姓名不一致'),
                           dict(identity_number='440524188001010014'), dict(name='证件姓名不一致')]:
             with self.subTest(overrides=overrides):
                 response = self.register(**overrides)

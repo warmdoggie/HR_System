@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.shortcuts import get_object_or_404
 
 from .models import Audit, RevenueGoal, RevenueUnit, RevenueTeamAccess, RevenueRevision, StaffingDepartment
@@ -44,6 +44,13 @@ def record_revision(user, team, period, before, action='保存营收目标'):
         user=user, action=action, before=before, after=snapshot(team, period))
 
 
+def revenue_target_teams():
+    goals = RevenueGoal.objects.filter(Q(value__isnull=False) | Q(per_capita_value__isnull=False))
+    return RevenueUnit.objects.filter(is_team=True).filter(
+        Q(created_in_staffing=False) | Q(pk__in=goals.values('unit_id')) |
+        Q(pk__in=RevenueUnit.objects.filter(is_team=False, parent__isnull=False).values('parent_id')))
+
+
 def target_groups(user, orgs, period, filtered=False):
     goals = {goal.unit_id: goal for goal in RevenueGoal.objects.filter(period=period).select_related('period')} if period else {}
     groups = goal_department_groups(RevenueUnit.objects.filter(is_team=False))
@@ -54,7 +61,7 @@ def target_groups(user, orgs, period, filtered=False):
                     per_capita_value=goal.per_capita_value if goal else None,
                     group=groups.get(unit.pk) or '未分类部门', has_goal=goal is not None)
     teams, unassigned = [], []
-    for team in RevenueUnit.objects.filter(is_team=True).prefetch_related('departments'):
+    for team in revenue_target_teams().prefetch_related('departments'):
         children = list(team.departments.all())
         visible = children
         team_entry = entry(team)

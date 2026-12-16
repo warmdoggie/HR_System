@@ -1,12 +1,14 @@
 {% load hr l10n %}
 {% if operations.targets %}
-<section class="ov-panel ov-goals" aria-labelledby="goals-title">
+<section class="ov-panel ov-goals" data-month="{{ period.month.month|unlocalize }}" aria-labelledby="goals-title">
   <div class="ov-panel-heading"><h2 id="goals-title">目标完成</h2><a href="{% url 'targets' %}{{ query }}">目标与标准 ↗</a></div>
   <div class="ov-goal-grid">{% for row in operations.targets %}<div class="ov-goal">
-    <div class="ov-goal-heading"><span>{{ row.team.name }}</span><strong>{% if row.percent != None %}{{ row.percent|floatformat:1 }}<small>%</small>{% else %}<small>{{ row.note }}</small>{% endif %}</strong></div>
-    <div class="ov-progress{% if row.percent == None %} is-pending{% endif %}" aria-label="{{ row.team.name }}：{% if row.percent != None %}完成 {{ row.percent|pct }}{% else %}{{ row.note }}{% endif %}"><i style="width:{{ row.width|unlocalize }}%"></i></div>
-    <div class="ov-goal-values"><span>本月收入 <b>{{ row.actual|money }}</b></span><span>目标 <b>{{ row.value|money }}</b></span></div>
+    <div class="ov-goal-heading"><span>{{ row.team.name }}</span><strong>{% if row.percent != None %}{% if row.annual %}<small class="ov-goal-rate-label">年度进度</small>{% endif %}{{ row.percent|floatformat:1 }}<small>%</small>{% else %}<small>{{ row.note }}</small>{% endif %}</strong></div>
+    <div class="ov-progress{% if row.percent == None %} is-pending{% endif %}" aria-label="{{ row.team.name }}：{% if row.percent != None %}{% if row.annual %}年度{% endif %}完成 {{ row.percent|pct }}{% else %}{{ row.note }}{% endif %}"><i style="width:{{ row.width|unlocalize }}%"></i></div>
+    {% if row.annual and row.value %}<div class="ov-goal-values"><span>年内已录收入 <b>{{ row.annual_actual|money }}</b></span><span>年度目标 <b>{{ row.value|money }}</b></span></div>{% endif %}
+    <div class="ov-goal-values"><span>本月收入 <b>{{ row.actual|money }}</b></span>{% if row.annual and row.value %}<span>年目标月均参考 <b>{{ row.monthly_reference|money }}</b></span>{% else %}<span>{% if row.annual %}年度{% endif %}目标 <b>{{ row.value|money }}</b></span>{% endif %}</div>
     <small>{% if row.start %}{{ row.start|date:'Y.m.d' }} — {{ row.end|date:'Y.m.d' }}{% else %}目标期限待设置{% endif %} · 元</small>
+    {% if row.annual and row.value %}<small class="ov-goal-coverage">收入齐全 {{ row.covered_months }} / {{ period.month.month }} 个月</small>{% endif %}
   </div>{% endfor %}</div>
 </section>
 {% endif %}
@@ -22,15 +24,15 @@
     <div class="ov-panel-foot"><span>按超编、可招人数排列 · 前6组</span>{% if operations.staffing.missing_approvals %}<a href="{% url 'staffing_planning' %}{{ query }}">{{ operations.staffing.missing_approvals }} 组待核定</a>{% endif %}</div>
   </section>
   <section class="ov-panel" aria-labelledby="hiring-title">
-    <div class="ov-panel-heading"><h2 id="hiring-title">招聘与到岗</h2><a href="{% url 'hiring' %}?month={{ period }}">招聘进展 ↗</a></div>
+    <div class="ov-panel-heading"><h2 id="hiring-title">招聘与到岗</h2><a href="{% url 'hiring' %}?org={{ selected_org }}">招聘进展 ↗</a></div>
     <div class="ov-stat-row"><div><span>待到岗占编</span><strong>{{ operations.staffing.reserved }}<small>人</small></strong></div><div><span>本月到岗</span><strong>{{ operations.hiring.arrivals }}<small>人</small></strong></div></div>
     <div class="ov-arrival">
       <div class="ov-goal-heading"><span>有效需求到岗进度</span><strong>{% if operations.hiring.arrival.total %}{{ operations.hiring.arrival.percent|floatformat:1 }}<small>%</small>{% else %}<small>暂无有效需求</small>{% endif %}</strong></div>
       <div class="ov-progress"><i style="width:{{ operations.hiring.arrival.percent|unlocalize }}%"></i></div>
       <p>{{ operations.hiring.arrival.arrived }} / {{ operations.hiring.arrival.total }} 人已到岗</p>
     </div>
-    <div class="ov-action-list"><a href="{% url 'hiring' %}?month={{ period }}&amp;status=pending">待审核申请 <strong>{{ operations.hiring.pending }}<small>项</small></strong></a><a href="{% url 'hiring' %}?month={{ period }}&amp;view=execution&amp;status=ready">待开始招聘 <strong>{{ operations.hiring.ready }}<small>项</small></strong></a></div>
-    <div class="ov-panel-foot"><span>到岗进度按有效招聘需求累计</span><a href="{% url 'hiring' %}?month={{ period }}&amp;view=execution">查看执行</a></div>
+    <div class="ov-action-list"><a href="{% url 'hiring' %}?org={{ selected_org }}&amp;status=pending">待审核申请 <strong>{{ operations.hiring.pending }}<small>项</small></strong></a><a href="{% url 'hiring' %}?org={{ selected_org }}&amp;view=execution&amp;status=ready">待开始招聘 <strong>{{ operations.hiring.ready }}<small>项</small></strong></a></div>
+    <div class="ov-panel-foot"><span>到岗进度按有效招聘需求累计</span><a href="{% url 'hiring' %}?org={{ selected_org }}&amp;view=execution">查看执行</a></div>
   </section>
   <section class="ov-panel ov-budget-panel" aria-labelledby="composition-title">
     <div class="ov-panel-heading"><h2 id="composition-title">年度预算构成</h2><a href="{% url 'budgets' %}{{ query }}">人员预算 ↗</a></div>

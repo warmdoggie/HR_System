@@ -1,0 +1,17 @@
+<section class="movement-editor" aria-labelledby="movement-editor-title">
+<h2 id="movement-editor-title">登记异动</h2>
+<p class="movement-editor-empty"{% if selected_member %} hidden{% endif %}>请先选择人员</p>
+<div class="movement-editor-content"{% if not selected_member %} hidden{% endif %}>
+{% if selected_member and not selected_member.employee_id %}<p class="notice warning">尚未建档 · <a href="{% url 'employee_from_member' selected_member.pk %}">完善档案</a></p>
+{% elif form %}
+<div class="movement-current"><strong>{{ selected_member.name }}</strong><span>{{ selected_member.roster.department.name }} / {{ selected_member.position|default:'—' }}</span><a href="{% url 'employee_from_member' selected_member.pk %}">员工档案</a></div>
+<form method="post" class="movement-form"{% if form_salary %} data-salary-departments="{{ salary_departments|join:',' }}"{% endif %}>
+  {% csrf_token %}{% for field in form.hidden_fields %}{{ field }}{% endfor %}
+  <div class="movement-wide" role="alert">{{ form.non_field_errors }}</div>
+  {% if form_salary %}<p class="movement-wide" data-movement-salary-note hidden>调入组织的薪酬资料需要授权。本次保留原月薪。</p>{% endif %}
+  {% for field in form.visible_fields %}<div{% if field.name == 'reason' %} class="movement-wide"{% elif field.name == 'business_level' %} data-movement-business-level{% elif field.name == 'old_salary' or field.name == 'new_salary' %} data-movement-salary{% endif %}>{{ field.as_field_group }}</div>{% endfor %}
+  <div class="movement-wide movement-actions"><button>保存异动</button></div>
+</form>
+{% endif %}
+</div>
+</section>

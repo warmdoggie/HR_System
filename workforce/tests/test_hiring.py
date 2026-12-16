@@ -216,9 +216,7 @@ class HiringTests(TestCase):
 @skipUnless(connection.vendor == 'postgresql', 'Requires PostgreSQL row locks')
 class HiringConcurrencyTests(TransactionTestCase):
     def setUp(self):
-        clock = patch('django.utils.timezone.localdate', return_value=date(2026, 11, 20))
-        clock.start()
-        self.addCleanup(clock.stop)
+        self.enterContext(patch('django.utils.timezone.now', return_value=datetime(2026, 11, 20, 2, tzinfo=UTC)))
 
     def test_recruitment_and_reduction_cannot_both_use_the_same_vacancy(self):
         from workforce.hiring import process

@@ -1,5 +1,5 @@
 {% extends 'workforce/base.html' %}{% load static hr %}
-{% block title %}人员预算 · HECI Team{% endblock %}
+{% block title %}年度测算预算 · HECI Team{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/budget-dashboard.css' %}"><script src="{% static 'workforce/budget-dashboard.js' %}" defer></script>{% endblock %}
 {% block toolbar %}{% endblock %}
 {% block footer_note %}{% endblock %}
@@ -7,19 +7,20 @@
 <div class="budget-dashboard" data-budget-dashboard>
   <div class="bd-toolbar">
     <form method="get" class="bd-filters">
+      {% if selected_org %}<input type="hidden" name="org" value="{{ selected_org }}">{% endif %}
       <div><label for="bd-division">部门 / 事业部</label><select id="bd-division" name="division" onchange="this.form.requestSubmit()"><option value="">全部授权部门</option>{% for division in budget_divisions %}<option {% if selected_division == division %}selected{% endif %}>{{ division }}</option>{% endfor %}</select></div>
       <div><label for="bd-month">归档月份</label><select id="bd-month" name="month" onchange="this.form.requestSubmit()">{% for p in periods %}<option {% if p.pk == period.pk %}selected{% endif %}>{{ p }}</option>{% empty %}<option value="">暂无月份</option>{% endfor %}</select></div>
       {% if budget_versions %}<div><label for="bd-version">预算版本</label><select id="bd-version" name="version" onchange="this.form.requestSubmit()"><option value="">各业务组最新版本</option>{% for version in budget_versions %}<option {% if selected_budget_version == version %}selected{% endif %}>{{ version }}</option>{% endfor %}</select></div>{% endif %}
       <noscript><button class="small secondary">切换范围</button></noscript>
     </form>
-    <div class="bd-actions"><h1>人员预算</h1><a class="button small secondary" href="{% url 'budgets' %}{{ query }}&amp;view=approved">批准预算记录</a><a class="button small" href="{% url 'planning_upload' 'staffing_budget' %}{{ query }}&amp;source=budgets&amp;division={{ selected_division|urlencode }}">导入编制与预算 ↗</a></div>
+    <div class="bd-actions"><h1>年度测算预算</h1>{% if period %}<a class="button small secondary" href="{% url 'budget_edit' %}{{ query }}">在线维护</a>{% endif %}<a class="button small" href="{% url 'planning_upload' 'staffing_budget' %}{{ query }}&amp;source=budgets&amp;division={{ selected_division|urlencode }}">导入年度测算预算</a></div>
   </div>
   {% if budget_rows %}<p class="bd-source"><span class="tag">已保存预算</span><span>{{ budget_year }} 年度 · {{ budget_dashboard.versions|join:' / ' }}</span></p>
-  {% else %}<p class="bd-source" role="status">当前范围暂无已保存预算，请通过“导入编制与预算”填写人员预算并确认保存。</p>{% endif %}
+  {% else %}<p class="bd-source" role="status">当前范围暂无已保存预算，首次建账可批量导入，后续可在线补充岗位和金额。</p>{% endif %}
   <p class="bd-source">在编人员按实际薪酬，新增编制按职级薪酬中位值，统一汇总为组织 × 岗位 × 职级预算。</p>
-  {% if budget_legacy %}<p class="notice info">当前包含历史统一月薪标准预算，保留原金额；请下载新模板，补齐在编实际薪酬和新增编制中位值后另存新版本。</p>{% endif %}
+  {% if budget_legacy %}<p class="notice info">当前包含历史统一月薪标准预算，保留原金额；请在线维护或下载新模板，补齐在编实际薪酬和新增编制中位值后另存新版本。</p>{% endif %}
   <dl class="bd-stats" aria-label="年度人员预算概况">
-    <div class="bd-total"><dt>年度预算总额 / 元</dt><dd>{% if budget_rows %}{{ budget_total|money }}{% else %}—{% endif %}</dd></div>
+    <div class="bd-total"><dt>年度测算总额 / 元</dt><dd>{% if budget_rows %}{{ budget_total|money }}{% else %}—{% endif %}</dd></div>
     <div><dt>工资薪酬 / 元</dt><dd data-stat="base">—</dd></div>
     <div><dt>企业社保公积金 / 元</dt><dd data-stat="employer">—</dd></div>
     <div><dt>福利及招聘 / 元</dt><dd>{% if budget_rows %}{{ budget_other|money }}{% else %}—{% endif %}</dd></div>

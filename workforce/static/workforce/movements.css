@@ -1,4 +1,4 @@
-.movement-workspace{position:relative;margin-top:28px}
+.movement-workspace{position:relative}
 .movement-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:40px;margin-bottom:24px}
 .movement-heading.has-create{padding-right:134px}
 .movement-heading h1{font-size:24px;display:flex;align-items:center;gap:12px}
@@ -36,7 +36,7 @@
 .movement-actions{justify-content:flex-end;align-items:flex-start}
 .movement-ledger{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .movement-filters{padding:18px 20px;border-bottom:1px solid var(--line)}
-.movement-filters input{width:220px}.movement-filters select{min-width:120px}
+.movement-filters input{width:220px}.movement-filters select{min-width:120px;max-width:100%}
 .movement-workspace input,.movement-workspace select{border-radius:8px}
 .movement-workspace .table-wrap{position:relative;padding:0;border-radius:0;background:transparent}
 .movement-table{width:100%;table-layout:auto}
@@ -63,4 +63,4 @@
 .movement-dialog footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:24px;padding:0;overflow-wrap:anywhere;color:var(--muted);font-size:12px}
 @media(max-width:1100px){.movement-registration{grid-template-columns:minmax(0,1fr)}.movement-picker-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.movement-person-list{max-height:240px}}
 @media(max-width:900px){.movement-form{grid-template-columns:repeat(2,minmax(0,1fr))}.movement-table td,.movement-table th{padding:14px 12px}.movement-table td:first-child{width:114px}.movement-table td:nth-child(2){min-width:80px}.movement-table td:nth-child(3){width:64px}.movement-table td:nth-child(4){min-width:170px}.movement-table td:last-child{width:56px}}
-@media(max-width:600px){.movement-workspace{margin-top:20px}.movement-heading{align-items:flex-start;min-height:68px;margin-bottom:16px;flex-direction:column;gap:8px}.movement-heading h1{font-size:22px}.movement-heading.has-create{padding-right:110px}.movement-create>summary{padding:9px 14px}.movement-picker,.movement-editor{padding:16px}.movement-form{grid-template-columns:minmax(0,1fr)}.movement-picker-controls{grid-template-columns:minmax(0,1fr)}.movement-picker{gap:8px}.movement-picker select{min-width:0;width:100%}.movement-current{gap:6px;align-items:flex-start;flex-direction:column}.movement-current a{margin-left:0}.movement-filters{padding:14px;gap:8px}.movement-filters input{width:100%}.movement-filters select{flex:1}.movement-table td,.movement-table th{padding:14px}.movement-actions button{margin-left:auto}.movement-dialog{padding:20px}}
+@media(max-width:600px){.movement-heading{align-items:flex-start;min-height:68px;margin-bottom:16px;flex-direction:column;gap:8px}.movement-heading h1{font-size:22px}.movement-heading.has-create{padding-right:110px}.movement-create>summary{padding:9px 14px}.movement-picker,.movement-editor{padding:16px}.movement-form{grid-template-columns:minmax(0,1fr)}.movement-picker-controls{grid-template-columns:minmax(0,1fr)}.movement-picker{gap:8px}.movement-picker select{min-width:0;width:100%}.movement-current{gap:6px;align-items:flex-start;flex-direction:column}.movement-current a{margin-left:0}.movement-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);padding:14px;gap:8px}.movement-filters :is(input,select){min-width:0;width:100%}.movement-table td,.movement-table th{padding:14px}.movement-actions button{margin-left:auto}.movement-dialog{padding:20px}}

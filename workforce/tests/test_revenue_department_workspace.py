@@ -7,6 +7,7 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
+from django.urls import reverse
 
 from workforce import models
 
@@ -29,6 +30,53 @@ class RevenueFormParser(HTMLParser):
     def handle_endtag(self, tag):
         if tag == 'form':
             self.in_form = False
+
+
+class RevenueSetupGuideTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_superuser('revenue-setup-admin', password=None)
+        self.client.force_login(self.user)
+        self.period = models.Period.objects.create(month=date(2026, 11, 1))
+        self.team = models.RevenueUnit.objects.get(name='义乌 toB', is_team=True)
+        self.pages = [reverse('targets'), reverse('admin:workforce_revenueunit_add'),
+                      reverse('admin:workforce_revenueunit_change', args=[self.team.pk])]
+
+    def test_unfilled_goals_show_same_guide_on_workspace_and_team_forms(self):
+        models.RevenueGoal.objects.create(unit=self.team, period=self.period)
+        for path in self.pages:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertContains(response, f'data-revenue-setup="1:{self.user.pk}"')
+                self.assertContains(response, '经营目标填报层级')
+                self.assertContains(response, '请联系管理员')
+
+    def test_explicit_zero_goal_counts_as_filled(self):
+        models.RevenueGoal.objects.create(unit=self.team, period=self.period, value=0)
+        for path in self.pages:
+            with self.subTest(path=path):
+                self.assertNotContains(self.client.get(path), 'data-revenue-setup=')
+
+    def test_registration_defaults_to_team_without_organization(self):
+        path = reverse('admin:workforce_revenueunit_add')
+        response = self.client.get(path)
+        form = response.context['adminform'].form
+        self.assertTrue(form['is_team'].value())
+        self.assertNotIn('organization', form.fields)
+        result = self.client.post(path, {'name': '新业务团队', 'is_team': 'on', '_save': '保存'})
+        self.assertEqual(result.status_code, 302)
+        team = models.RevenueUnit.objects.get(name='新业务团队')
+        self.assertTrue(team.is_team)
+        self.assertIsNone(team.organization_id)
+
+    def test_renaming_group_preserves_organization_without_showing_field(self):
+        org = models.Organization.objects.create(name='渠道核算部门', code='CHANNEL')
+        group = models.RevenueUnit.objects.create(name='渠道组', parent=self.team, organization=org)
+        path = reverse('admin:workforce_revenueunit_change', args=[group.pk])
+        self.assertNotIn('organization', self.client.get(path).context['adminform'].form.fields)
+        result = self.client.post(path, {'name': '渠道业务组', 'parent': self.team.pk, '_save': '保存'})
+        self.assertEqual(result.status_code, 302)
+        group.refresh_from_db()
+        self.assertEqual((group.name, group.organization_id), ('渠道业务组', org.pk))
 
 
 class RevenueDepartmentWorkspaceTests(TestCase):

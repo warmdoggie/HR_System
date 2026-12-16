@@ -82,6 +82,25 @@ class PlanningBundleTests(TestCase):
         goals = load_workbook(io.BytesIO(uploads.workbook_bytes(self.user, 'revenue_goals', self.period)))
         self.assertTrue(all(title not in goals.sheetnames for title in SHEETS.values()))
 
+    def test_download_marks_directories_and_calculated_budget_columns_as_reference(self):
+        for kind in ('staffing_budget', 'revenue_goals'):
+            with self.subTest(kind=kind):
+                book = load_workbook(io.BytesIO(uploads.workbook_bytes(self.user, kind, self.period)))
+                catalog = book['目录']
+                self.assertIn('无需填写', catalog['A1'].value)
+                self.assertEqual(catalog.freeze_panes, 'A3')
+                self.assertEqual(catalog['A3'].fill.fgColor.rgb[-6:], 'E4E7EC')
+                sheet = book['人员预算'] if kind == 'staffing_budget' else book.worksheets[1]
+                columns = {cell.value: cell.column for cell in sheet[1]}
+                editable = '在编月实际薪酬合计' if kind == 'staffing_budget' else '营收目标'
+                reference = '年度合计' if kind == 'staffing_budget' else '目标单元编号'
+                self.assertEqual(sheet.cell(2, columns[editable]).fill.fgColor.rgb[-6:], 'C4DFFF')
+                self.assertEqual(sheet.cell(2, columns[reference]).fill.fgColor.rgb[-6:], 'E4E7EC')
+                for label, color in ((editable, 'DFEDFC'), (reference, 'F2F4F7')):
+                    header = sheet.cell(1, columns[label])
+                    self.assertEqual(header.number_format, 'General')
+                    self.assertEqual(header.fill.fgColor.rgb[-6:], color)
+
     def test_one_preview_and_atomic_confirmation_updates_three_modules(self):
         batch = self.preview()
         self.assertFalse(batch.errors)
@@ -184,7 +203,8 @@ class PlanningBundleTests(TestCase):
                                     ('imports', None)]:
             with self.subTest(source=source):
                 url = f'/planning-upload/staffing_budget/?month=2026-11&source={source}'
-                response = self.client.post(url, {'version': 'V1', 'file': self.file(only='staffing_approved')})
+                part = 'personnel_budget' if source == 'budgets' else 'staffing_approved'
+                response = self.client.post(url, {'version': 'V1', 'file': self.file(only=part)})
                 self.assertEqual(response.status_code, 302)
                 self.assertIn(f'source={source}', response.url)
                 preview = self.client.get(response.url)
@@ -196,6 +216,68 @@ class PlanningBundleTests(TestCase):
                 else:
                     self.assertRedirects(saved, response.url)
                     self.assertContains(self.client.get(saved.url), '该批次已保存')
+
+    def test_budget_entry_plans_one_of_two_vacancies_and_preserves_staffing(self):
+        from workforce.models import StaffingMember, StaffingRoster
+        roster = StaffingRoster.objects.create(department=self.department, period=self.period,
+            as_of=self.period.month, people_initialized=True)
+        for i in range(5):
+            StaffingMember.objects.create(name=f'成员{i}', position='设计师', business_level='L1', roster=roster)
+        approval = StaffingApproval.objects.create(department=self.department, period=self.period, headcount=7)
+        url = '/planning-upload/staffing_budget/?month=2026-11&source=budgets'
+        def download():
+            return load_workbook(io.BytesIO(self.client.get(url + '&download=1').content))
+        def upload(book, version):
+            output = io.BytesIO()
+            book.save(output)
+            return self.client.post(url, {'version': version, 'file': SimpleUploadedFile('人员预算.xlsx', output.getvalue())}, follow=True)
+        book = download()
+        self.assertEqual(book.sheetnames, ['人员预算', '年度预算汇总'])
+        sheet = book.active
+        self.assertEqual([c.value for c in sheet[1][:3]], ['手工填写 / 按需调整', '系统带出', '自动计算'])
+        manual, system, calculated = [c.fill.fgColor.rgb for c in sheet[1][:3]]
+        self.assertEqual(manual[-6:], 'C4DFFF')
+        self.assertEqual(system[-6:], 'E4E7EC')
+        self.assertEqual(calculated, system)
+        columns = [c.value for c in sheet[2]]
+        rows = [dict(zip(columns, r)) for r in list(sheet.rows)[2:] if r[2].value == self.department.name]
+        roles, vacancy = rows
+        self.assertEqual(roles['职级'].fill.fgColor.rgb, manual)
+        self.assertEqual(roles['岗位名称'].fill.fgColor.rgb, system)
+        self.assertEqual(vacancy['岗位名称'].fill.fgColor.rgb, manual)
+        self.assertEqual(roles['年度合计'].fill.fgColor.rgb, calculated)
+        self.assertEqual(roles['年度合计'].data_type, 'f')
+        summary = book['年度预算汇总']
+        group_summary = next(r for r in summary.rows if r[8].value == str(self.department.pk))
+        self.assertEqual(group_summary[2].value, self.department.name)
+        self.assertEqual(group_summary[7].data_type, 'f')
+        self.assertEqual(group_summary[7].fill.fgColor.rgb, calculated)
+        self.assertEqual([roles[k].value for k in ['小组核定', '小组在岗', '小组空缺', '现有在编', '计划招聘人数']], [7,5,2,5,0])
+        self.assertIsNone(roles['职级'].value)
+        self.assertContains(upload(book, 'V1'), '没有待保存')
+        roles['职级'].value, roles['在编月实际薪酬合计'].value = 'P2', 40000
+        vacancy['岗位名称'].value, vacancy['职级'].value = '运营', 'P1'
+        vacancy['计划招聘人数'].value, vacancy['职级薪酬中位值'].value = 1, 6000
+        roles['年度合计'].value = 1
+        group_summary[7].value = 2
+        batch = upload(book, 'V1').context['upload_batch']
+        self.assertFalse(batch.errors)
+        self.assertEqual(set(batch.metadata['parts']), {'personnel_budget'})
+        uploads.commit(self.user, batch.pk)
+        budget = PersonnelBudgetVersion.objects.get(department=self.department)
+        self.assertEqual([r['新增编制'] for r in budget.rows], ['0','1'])
+        self.assertEqual(sum(int(r['编制数']) for r in budget.rows), 6)
+        self.assertEqual(sum(float(r['年度合计']) for r in budget.rows), 709320)
+        approval.refresh_from_db()
+        self.assertEqual(approval.headcount, 7)
+        self.assertContains(upload(download(), 'V2'), '没有待保存')
+
+    def test_budget_entry_ignores_other_sheets_in_legacy_workbook(self):
+        response = self.client.post('/planning-upload/staffing_budget/?month=2026-11&source=budgets',
+            {'version': 'V1', 'file': self.file()}, follow=True)
+        batch = response.context['upload_batch']
+        self.assertFalse(batch.errors)
+        self.assertEqual(set(batch.metadata['parts']), {'personnel_budget'})
 
     def test_scope_revoked_and_closed_period_prevent_all_sheet_changes(self):
         editor = get_user_model().objects.create_user('bundle-editor')

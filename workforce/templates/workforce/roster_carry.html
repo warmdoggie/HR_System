@@ -1,0 +1,65 @@
+{% extends 'workforce/base.html' %}{% load static %}
+{% block title %}沿用上月花名册 · HECI Team{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/organization.css' %}">{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block content %}
+<div class="org-workspace roster-carry">
+  <header class="org-heading">
+    <h1>沿用上月花名册</h1>
+    <span>{{ previous_month|date:'Y-m' }} → {{ period }}</span>
+    <a class="org-actions" href="{% url 'organization' %}{{ query }}">返回花名册</a>
+  </header>
+  {% if changed %}<div role="alert" class="notice warning">名单已变化，本次未写入。请核对下方最新名单。</div>{% endif %}
+  {% if carry_groups %}
+  <form class="org-card" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="_company" value="{{ current_company.pk }}">
+    <input type="hidden" name="token" value="{{ carry_token }}">
+    <div class="org-tools">
+      <div>
+        <h2 aria-live="polite" data-selection>可沿用 {{ eligible_count }} 组 · {{ people_count }} 人</h2>
+        <p>仅补空缺组，已排除上月离职人员。请先核对上月异动，生成后将限制修改。</p>
+      </div>
+      {% if eligible_count %}<button>确认沿用所选组</button>{% endif %}
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>沿用</th><th>部门</th><th>业务组</th><th class="num">上月在岗</th><th>人员明细</th></tr></thead>
+      <tbody>
+      {% for row in carry_groups %}
+        <tr>
+          <td><input type="checkbox" name="groups" data-count="{{ row.people|length }}" value="{{ row.department.pk }}" aria-label="沿用{{ row.department.name }}"{% if row.conflicts %} disabled{% else %} checked{% endif %}></td>
+          <td>{{ row.department.team.name|default:'共享支持' }}</td>
+          <td><strong>{{ row.department.name }}</strong></td>
+          <td class="num">{{ row.people|length }} 人</td>
+          <td>
+          {% if row.conflicts %}<span class="org-alert">需核对身份或归属 · {{ row.conflicts|join:'、' }}</span>
+          {% elif row.people %}
+            <details>
+              <summary>查看名单</summary>
+              <ul>{% for person in row.people %}<li>{{ person.name }} · {{ person.position|default:'岗位待补' }}{% if not person.employee_id %} · 待关联档案{% endif %}</li>{% endfor %}</ul>
+            </details>
+          {% else %}建立空名册{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </form>
+  {% if eligible_count %}
+  <script>
+    const carryForm = document.querySelector('.roster-carry form');
+    function updateCarryCount() {
+      const selected = [...carryForm.querySelectorAll('[name=groups]:checked')];
+      const count = selected.reduce((sum, input) => sum + Number(input.dataset.count), 0);
+      carryForm.querySelector('[data-selection]').textContent = '已选 ' + selected.length + ' 组 · ' + count + ' 人';
+      carryForm.querySelector('button').disabled = !selected.length;
+    }
+    carryForm.addEventListener('change', updateCarryCount);
+    window.addEventListener('pageshow', updateCarryCount);
+  </script>
+  {% endif %}
+  {% else %}
+  <section class="card empty"><h2>暂无可沿用的名单</h2><p>已有本月花名册的组会保留原样。上月没有人员明细的组可通过批量登记补充。</p></section>
+  {% endif %}
+</div>
+{% endblock %}

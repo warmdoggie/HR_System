@@ -4,10 +4,10 @@ from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Font, PatternFill
 
 from . import models as m, planning_uploads as uploads
 from .staffing_people import department_directory
+from .workbook_styles import add_fill_instructions, mark_columns, mark_reference_sheet
 
 
 SHEETS = {'staffing_inputs': '编制测算参数', 'staffing_approved': '核定编制', 'personnel_budget': '人员预算'}
@@ -28,6 +28,7 @@ def workbook_bytes(user, period):
         ['填写后上传本工作簿，一次校验、一次确认，分别更新编制测算、核定编制及人员预算图表。'],
         ['不需更新的sheet可清空数据行并保留表头；未填写的预置空行自动跳过。请保留所有标准sheet及列名。'],
         ['各业务表预填团队、部门/事业部、业务组；编号由系统带出，不自行编造或调整组织归属。'],
+        ['「目录」由系统生成，仅供核对，无需填写。'],
         ['编制测算参数：仅比例法和工时法，填写完整参数和依据；目标倒推法读取单独导入的经营目标。'],
         ['核定编制：填写已核定的业务组编制数和依据；测算参数不会自动变成核定结果。'],
         ['人员预算：按业务组、岗位和职级填写年度计划；月薪单位元，企业费率用小数，例如0.285。'],
@@ -38,6 +39,7 @@ def workbook_bytes(user, period):
         ['导入预算时请填写新的预算版本号；经营目标使用独立的经营目标模板，不放入本工作簿。'],
     ]:
         guide.append(values)
+    add_fill_instructions(guide)
     directory = {str(row['id']): row for row in department_directory(user, period)}
     for kind, title in SHEETS.items():
         source = load_workbook(io.BytesIO(uploads.workbook_bytes(user, kind, period)))
@@ -53,30 +55,16 @@ def workbook_bytes(user, period):
                 sheet.append([row.get(key, '') for key in columns])
             sheet.auto_filter.ref = sheet.dimensions
             sheet.freeze_panes = 'D2'
+            mark_columns(sheet, reference=[*uploads.DIRECTORY_HEADERS,
+                *(uploads.CALCULATED_BUDGET_HEADERS if kind == 'personnel_budget' else [])])
         finally:
             source.close()
     catalog = book.create_sheet('目录')
     catalog.append(['团队', '部门/事业部', '业务组', '业务组编号'])
     for key, row in directory.items():
         catalog.append([row['team'], row['group'], row['name'], key])
-    for sheet in book:
-        for cell in sheet[1]:
-            cell.font = Font(color='FFFFFF', bold=True)
-            cell.fill = PatternFill('solid', fgColor='36598D')
-        for column in sheet.columns:
-            sheet.column_dimensions[column[0].column_letter].width = 23
-            for cell in column:
-                if isinstance(cell.value, str) and cell.value.startswith(('=', '+', '-', '@')):
-                    cell.data_type = 's'
-        if sheet.title in SHEETS.values():
-            last_column = sheet.max_column
-            for row in sheet.iter_rows(min_row=2):
-                for cell in row:
-                    editable = 4 <= cell.column < last_column
-                    cell.fill = PatternFill('solid', fgColor='EEF5FF' if editable else 'F1F4F8')
-    output = io.BytesIO()
-    book.save(output)
-    return output.getvalue()
+    mark_reference_sheet(catalog)
+    return uploads.formatted_workbook(book)
 
 
 def filled(row, kind, defaults):
@@ -107,7 +95,8 @@ def filled(row, kind, defaults):
     return False
 
 
-def preview(user, upload, period, version):
+def preview(user, upload, period, version, *, budget_only=False):
+    from . import roster_budget
     parts, errors, raw_rows, checked_rows = {}, [], [], []
     measurements = dict(m.StaffingMeasurement.objects.filter(period=period).values_list('department_id', 'method'))
     from .staffing_approvals import approvals_for
@@ -117,9 +106,15 @@ def preview(user, upload, period, version):
         '编制数': approvals.get(department.pk, ''), '社保公积金费率': '0.285'}
         for key, department in uploads.departments(user, period).items()}
     for kind, title in SHEETS.items():
+        if budget_only and kind != 'personnel_budget':
+            continue
         upload.seek(0)
-        raw = uploads.read_rows(upload, kind, sheet_name=title)
-        raw = [row for row in raw if filled(row, kind, defaults)]
+        raw = uploads.read_rows(upload, kind, sheet_name=title, alternative_headers=(
+            ['团队', '部门/事业部', '组织名称', '业务组编号', *roster_budget.INPUTS] if budget_only else ()))
+        if budget_only and raw and '计划招聘人数' in raw[0]:
+            raw = roster_budget.changed_rows(raw, user, period)
+        else:
+            raw = [row for row in raw if filled(row, kind, defaults)]
         if not raw:
             continue
         metadata, part_errors = uploads.preview_metadata(user, raw, kind, period, version)
@@ -130,6 +125,8 @@ def preview(user, upload, period, version):
         if len(raw_rows) > 5000:
             raise ValidationError('本工作簿合计最多5000条业务明细，请拆分上传。')
     if not raw_rows:
+        if budget_only:
+            raise ValidationError('人员预算没有待保存的填写项。请在需要编预算的小组填写薪酬或招聘计划。')
         raise ValidationError('请至少填写一张业务sheet；预置组织信息和空白输入不作为导入记录。')
     ids = sorted({key for metadata in parts.values() for key in metadata['ids']})
     metadata = {'period_id': period.pk, 'version': version, 'year': period.month.year,

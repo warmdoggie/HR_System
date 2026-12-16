@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import date
 import io
 
 from django.test import TestCase, override_settings
@@ -123,6 +124,30 @@ class ExpenseTests(TestCase):
         response = self.client.post(self.url, self.payload(**{'shares-1-employee': outsider.pk}))
         self.assertEqual(response.status_code, 400)
         self.assertFalse(m.CostLine.objects.exists())
+
+    def test_expense_form_supplies_only_department_choices_for_the_selected_month(self):
+        department = m.StaffingDepartment.objects.create(name='支持部')
+        m.Access.objects.create(user=self.user, organization=department.organization, salary=True)
+        roster = m.StaffingRoster.objects.create(department=department, period=self.period,
+            as_of=self.period.month, source='测试花名册')
+        roster_employee = m.Employee.objects.create(number='ROSTER', name='花名册员工')
+        m.StaffingMember.objects.create(roster=roster, employee=roster_employee, name=roster_employee.name)
+
+        previous = m.Period.objects.create(month=date(2026, 10, 1))
+        previous_employee = m.Employee.objects.create(number='PREVIOUS', name='上月员工')
+        m.Assignment.objects.create(period=previous, organization=department.organization,
+            employee=previous_employee, position='支持', grade='L2')
+        hidden = m.Organization.objects.create(code='PRIVATE', name='未授权部门')
+        m.Assignment.objects.create(period=self.period, organization=hidden, employee=previous_employee,
+            position='支持', grade='L2')
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, 'id="expense-share-employees"')
+        self.assertEqual(response.context['share_employee_ids'], {
+            self.org.pk: [str(employee.pk) for employee in self.people],
+            department.organization_id: [str(roster_employee.pk)],
+        })
 
     def test_void_keeps_original_and_reversal_and_cannot_be_repeated(self):
         url = self.create()

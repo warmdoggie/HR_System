@@ -26,6 +26,14 @@ def demo_environment():
     return settings.DEMO_MODE
 
 
+@register.simple_tag
+def needs_revenue_setup(request):
+    from django.db.models import Q
+    from workforce.models import RevenueGoal
+    return request.method == 'GET' and not RevenueGoal.objects.filter(
+        Q(value__isnull=False) | Q(per_capita_value__isnull=False)).exists()
+
+
 @register.filter
 def money(value):
     return '—' if value is None or value == '' else f'{Decimal(value):,.2f}'

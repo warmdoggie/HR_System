@@ -291,6 +291,7 @@ class Budget(CompanyRecord):
 class RevenueUnit(CompanyRecord):
     name = models.CharField('团队 / 部门名称', max_length=80)
     is_team = models.BooleanField('大团队', default=False)
+    created_in_staffing = models.BooleanField('从编制名单登记', default=False, editable=False)
     department_targets_enabled = models.BooleanField('填写部门营收目标', default=False, editable=False)
     parent = models.ForeignKey('self', verbose_name='所属大团队', null=True, blank=True,
                                related_name='departments', on_delete=models.PROTECT)
@@ -444,6 +445,7 @@ class CostLine(CompanyRecord):
     reported_amount = models.DecimalField('本次报送余额', max_digits=16, decimal_places=2, null=True, blank=True)
     source_document = models.CharField('业务批次号', max_length=100, blank=True)
     source_kind = models.CharField('数据来源', max_length=80, blank=True)
+    occurred_on = models.DateField('发生日期', null=True, blank=True)
     expense = models.ForeignKey('Expense', verbose_name='补充费用单', null=True, blank=True,
         on_delete=models.PROTECT, related_name='lines')
 
@@ -528,14 +530,27 @@ class Output(CompanyRecord):
     period = models.ForeignKey(Period, verbose_name='月份', on_delete=models.PROTECT)
     business = models.CharField('业务 / 渠道', max_length=80)
     revenue = models.DecimalField('业务收入', max_digits=16, decimal_places=2)
+    occurred_on = models.DateField('营收日期', null=True, blank=True, help_text='填写实际营收日期，须在归属月份内。留空时按整月汇总。')
 
     class Meta:
         verbose_name = verbose_name_plural = '业务收入'
-        constraints = [models.UniqueConstraint(fields=['organization', 'period', 'business'], name='unique_business_output')]
+        constraints = [
+            models.UniqueConstraint(fields=['organization', 'period', 'business'],
+                condition=Q(occurred_on__isnull=True), name='unique_monthly_business_output'),
+            models.UniqueConstraint(fields=['organization', 'period', 'business', 'occurred_on'],
+                condition=Q(occurred_on__isnull=False), name='unique_daily_business_output'),
+        ]
 
     def clean(self):
         if self.period_id:
             validate_open_month(self, self.period)
+            if self.occurred_on and self.occurred_on.replace(day=1) != self.period.month:
+                raise ValidationError({'occurred_on': '营收日期必须在归属月份内。'})
+        if self.period_id and self.organization_id and self.business and Output.objects.filter(
+            period_id=self.period_id, organization_id=self.organization_id, business=self.business,
+            occurred_on__isnull=self.occurred_on is not None,
+        ).exclude(pk=self.pk).exists():
+            raise ValidationError({'occurred_on': '同部门、月份和渠道已经有另一种归档口径，请按月或按日择一录入，避免重复计算。'})
 
 
 class Audit(CompanyRecord):
@@ -645,6 +660,7 @@ class StaffingDepartment(CompanyRecord):
     team = models.ForeignKey(RevenueUnit, verbose_name='所属团队', null=True, blank=True,
                              on_delete=models.PROTECT, limit_choices_to={'is_team': True})
     group = models.CharField('组织架构分组', max_length=80, blank=True)
+    directory_confirmed = models.BooleanField('已登记组织归属', default=False, editable=False)
     method = models.CharField('测算方法', max_length=20, default='ratio',
                               choices=[('revenue', '目标倒推法'), ('ratio', '比例法'), ('hours', '工时法')])
     revenue_unit = models.OneToOneField(RevenueUnit, verbose_name='关联营收目标部门', null=True, blank=True,
@@ -769,6 +785,24 @@ class PersonnelBudgetVersion(CompanyRecord):
         raise ValidationError('历史预算版本不可删除。')
 
 
+class AnnualBudgetRelease(CompanyRecord):
+    year = models.PositiveSmallIntegerField('预算年度')
+    rows = models.JSONField('下达时的业务组预算')
+    total = models.DecimalField('公司年度批准总额', max_digits=24, decimal_places=2)
+    basis = models.CharField('批准依据', max_length=500)
+    issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name='下达人', on_delete=models.PROTECT)
+    issued_at = models.DateTimeField('下达时间', auto_now_add=True)
+
+    class Meta:
+        verbose_name = verbose_name_plural = '年初预算下达记录'
+        constraints = [models.UniqueConstraint(fields=['company', 'year'], name='unique_annual_budget_release')]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError('已下达的年初预算不可覆盖。')
+        super().save(*args, **kwargs)
+
+
 class StaffingRevision(CompanyRecord):
     worksheet = models.ForeignKey(StaffingWorksheet, related_name='revisions', on_delete=models.PROTECT)
     version = models.PositiveIntegerField('版本号')
@@ -814,6 +848,7 @@ class StaffingMember(IdentityRecord):
     employee_number = models.CharField('工号', max_length=40, blank=True)
     position = models.CharField('岗位', max_length=80, blank=True)
     business_level = models.CharField('业务等级', max_length=2, blank=True, choices=LEVELS)
+    salary_grade = models.CharField('薪酬职级', max_length=30, blank=True)
     source_department = models.CharField('原始花名册分类', max_length=80, blank=True)
     left_on = models.DateField('离职生效日期', null=True, blank=True)
     version = models.PositiveIntegerField('资料版本', default=0)

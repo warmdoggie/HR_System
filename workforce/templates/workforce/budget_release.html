@@ -1,0 +1,39 @@
+{% extends 'workforce/base.html' %}{% load static hr %}
+{% block title %}年度预算下达 · HECI Team{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/budget-editor.css' %}">{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block content %}
+<div class="budget-editor">
+  <a href="{% url 'budgets' %}{{ query }}">← 返回年度测算预算</a>
+  <h1>{% if year %}{{ year }} 年 · {% endif %}{% if can_issue and not issued %}下达年度预算{% else %}年度已下达预算{% endif %}</h1>
+  {% if not period %}<p>请先建立经营月份。</p>
+  {% elif not rows and not can_issue %}<p>当前授权范围暂无已下达的年初预算。</p>
+  {% else %}
+  <section class="card budget-edit-form">
+    <h2>{% if issued %}已下达{% elif can_issue %}待下达{% endif %} · {% if can_issue %}全公司{% else %}授权范围{% endif %} {{ rows|length }} 个业务组</h2>
+    {% if issued %}<p>下达人 {{ issued_by }} · {{ issued_at|date:"Y-m-d H:i" }}</p>
+    {% if saved_basis %}<p>批准依据　{{ saved_basis }}</p>{% endif %}
+    {% else %}<p>按各业务组已保存的 V1 或 V1.0 核对金额。两个版本都存在时，采用后保存的一份。</p>{% endif %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>团队</th><th>部门 / 事业部</th><th>业务组</th><th>年初版本</th><th class="num">年度金额 / 元</th></tr></thead>
+      <tbody>{% for row in rows %}<tr><td>{{ row.team }}</td><td>{{ row.group }}</td><td>{{ row.name }}</td><td>{{ row.version|default:'待补年初预算' }}</td><td class="num">{% if row.source_id %}{{ row.amount|money }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><th colspan="4">{% if missing %}已填小组合计{% else %}合计{% endif %}</th><td class="num">{{ total|money }}</td></tr></tfoot>
+    </table></div>
+    {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+    {% if not issued and can_issue %}
+      {% if ready %}
+      <form method="post">{% csrf_token %}
+        <input type="hidden" name="_company" value="{{ current_company.pk }}"><input type="hidden" name="token" value="{{ token }}">
+        <label for="release-basis">批准依据</label>
+        <textarea id="release-basis" name="basis" rows="2" maxlength="500" placeholder="填写批准文件编号或会议决议" required>{{ basis }}</textarea>
+        <p>确认后将留存当前各组金额、年初版本、下达人和下达时间。</p>
+        <button type="submit">确认下达年初预算</button>
+      </form>
+      {% elif period.closed %}<p>所选归档月份已关账。</p>
+      {% elif missing %}<p>还有 {{ missing }} 个小组待补年初预算。<a href="{% url 'budget_edit' %}{{ query }}">去维护人员预算</a></p>
+      {% else %}<p>当前没有可下达的业务组。</p>{% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

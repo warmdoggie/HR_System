@@ -1,0 +1,34 @@
+{% load hr %}
+{% if time_form.errors %}
+<div class="notice error" role="alert">{{ time_form.errors }}</div>
+{% elif not time_form.is_bound %}
+<p class="notice info">尚未建立经营月份。</p>
+{% endif %}
+{% for window in time_windows %}
+<section{% if not compact_costs %} class="table-panel"{% endif %} aria-labelledby="time-window-{{ forloop.counter }}">
+  <div class="panel-heading">
+    <h2 id="time-window-{{ forloop.counter }}">{{ window.title }} · {{ window.start|date:'Y-m' }}{% if window.end != window.start %} 至 {{ window.end|date:'Y-m' }}{% endif %}</h2>
+    {% if forloop.first and not compact_costs %}<p>按归属月份对账。人均指标使用月平均人数，资料缺失时显示「—」。</p>{% endif %}
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr>
+      <th scope="col">月份</th><th scope="col" class="num">月度批准预算 / 元</th>
+      <th scope="col" class="num">实际费用 / 元</th><th scope="col" class="num">实际营收 / 元</th>
+      <th scope="col" class="num">月平均人数</th><th scope="col" class="num">人均营收 / 元</th>
+      <th scope="col" class="num">人均成本 / 元</th><th scope="col">查看</th>
+    </tr></thead>
+    <tbody>{% for row in window.rows %}
+      <tr>
+        <td>{{ row.period }}</td><td class="num">{{ row.budget|money }}</td>
+        <td class="num">{% if row.has_costs %}{{ row.cost|money }}{% if not row.cost_complete %}<small>已录部分</small>{% endif %}{% else %}—{% endif %}</td>
+        <td class="num">{{ row.revenue|money }}</td><td class="num">{{ row.average|compact }}</td>
+        <td class="num">{{ row.per_capita|money }}</td>
+        <td class="num">{% if row.cost_complete %}{{ row.per_cost|money }}{% else %}—{% endif %}</td>
+        <td><a href="{% url 'costs' %}?month={{ row.period }}&amp;org={{ selected_org }}">人员与来源明细</a></td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="8" class="empty">所选周期内尚未建立经营月份。</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endfor %}

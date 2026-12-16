@@ -74,6 +74,26 @@ class SimulationTests(TestCase):
             self.assertEqual(int(row['新增编制']), int(row['编制数']) - len(salaries))
         self.assertFalse(m.ImportBatch.objects.filter(kind='member_budget').exists())
 
+    def test_annual_goals_match_department_totals_with_varied_monthly_income(self):
+        self.seed()
+        for name, annual, october, november in [
+                ('市场事业部', 4800000, 368000, 416000),
+                ('产品研发事业部', 9600000, 744000, 832000),
+                ('运营支持中心', 7200000, 552000, 576000)]:
+            team = m.RevenueUnit.objects.get(name=name, is_team=True)
+            for month, expected in [(10, october), (11, november)]:
+                with self.subTest(team=name, month=month):
+                    period = m.Period.objects.get(month=date(2026, month, 1))
+                    goal = m.RevenueGoal.objects.get(unit=team, period=period)
+                    department_total = m.RevenueGoal.objects.filter(unit__parent=team, period=period
+                        ).aggregate(total=Sum('value'))['total']
+                    income = m.Output.objects.filter(period=period,
+                        organization__staffing_department__team=team).aggregate(total=Sum('revenue'))['total']
+                    self.assertEqual(goal.effective_dates, (date(2026, 1, 1), date(2026, 12, 31)))
+                    self.assertEqual(goal.value, annual)
+                    self.assertEqual(department_total, annual)
+                    self.assertEqual(income, expected)
+
     def test_budget_scenarios_use_normal_versions_and_reject_incomplete_inputs(self):
         self.seed()
         self.assertIn('seed_budget_scenarios', get_commands())

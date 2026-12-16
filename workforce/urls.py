@@ -1,5 +1,6 @@
 from django.urls import path
-from . import accounts, companies, data_checks, employee_profiles, employee_workbooks, expenses, expense_workbooks, hiring, personnel, views
+from . import member_registration, organization, roster_carry
+from . import accounts, companies, data_checks, directory_registration, employee_profiles, employee_workbooks, expenses, expense_workbooks, hiring, personnel, views
 
 urlpatterns = [
     path('companies/', companies.directory, name='companies'),
@@ -13,15 +14,22 @@ urlpatterns = [
     path('account/', accounts.account_home, name='account_home'),
     path('setup/<slug:token>/', views.account_setup, name='account_setup'),
     path('', views.overview, name='overview'),
+    path('periods/current/', views.create_current_period, name='create_current_period'),
     path('data-checks/', data_checks.workspace, name='data_checks'),
     path('targets/', views.targets, name='targets'),
+    path('organization/', organization.workspace, name='organization'),
+    path('organization/carry/', roster_carry.workspace, name='roster_carry'),
     path('headcount/', views.headcount, name='headcount'),
+    path('headcount/directory-import/', directory_registration.workspace, name='directory_registration'),
+    path('headcount/member-import/', member_registration.workspace, name='member_registration'),
     path('headcount/planning/', views.staffing_planning, name='staffing_planning'),
     path('headcount/measurement/', views.staffing_measurement, name='staffing_measurement'),
     path('headcount/approvals/', views.staffing_approval, name='staffing_approval'),
     path('headcount/requests/', views.staffing_request, name='staffing_request'),
     path('headcount/people/', views.staffing_people, name='staffing_people'),
     path('budgets/', views.budgets, name='budgets'),
+    path('budgets/edit/', views.budget_edit, name='budget_edit'),
+    path('budgets/release/', views.budget_release, name='budget_release'),
     path('hiring/', hiring.workspace, name='hiring'),
     path('movements/', personnel.workspace, name='movements'),
     path('employees/', employee_profiles.directory, name='employees'),

@@ -1,0 +1,26 @@
+<div class="org-tools">
+  <h2>{{ selected_group.name|default:'全部业务组' }} <small>本页待生成 {{ new_count }} 人</small></h2>
+</div>
+<p class="org-note">按 {{ period }} 花名册和异动预填，已有快照保留原值。请核对月初、月末在册及计编状态，出勤可另行导入。{% if not month_ended %}可从 {{ last_day|date:'m月d日' }} 起确认。{% endif %}</p>
+<form method="post">
+  {% csrf_token %}<input type="hidden" name="token" value="{{ snapshot_token }}">
+  <div class="table-wrap"><table>
+    <thead><tr><th>员工</th><th>业务组 / 岗位</th><th>职级</th><th>月初在册</th><th>月末在册</th><th>计入编制</th><th>状态</th></tr></thead>
+    <tbody>{% for row in snapshot_rows %}{% with member=row.member %}
+      <tr><td>{{ member.name }}<small>{{ member.employee_number|default:'—' }}</small></td>
+        <td>{{ member.roster.department.name }}<small>{{ member.position|default:'—' }}</small></td>
+        {% if row.note or period.closed or not month_ended %}
+          <td>{{ row.grade|default:'—' }}</td>
+          <td>{{ row.start|yesno:'是,否,待核对' }}</td><td>{{ row.end|yesno:'是,否,待核对' }}</td><td>{{ row.counted|yesno:'是,否,待核对' }}</td>
+        {% else %}
+          <td>{% if row.grade %}{{ row.grade }}{% else %}<input class="org-grade" name="grade_{{ member.pk }}" aria-label="{{ member.name }}职级" required maxlength="30">{% endif %}</td>
+          <td>{% include 'workforce/snapshot_flag.html' with key='start' label='月初在册' value=row.start %}</td>
+          <td>{% include 'workforce/snapshot_flag.html' with key='end' label='月末在册' value=row.end %}</td>
+          <td>{% include 'workforce/snapshot_flag.html' with key='counted' label='计入编制' value=row.counted %}</td>
+        {% endif %}
+        <td>{% if row.note == '待关联档案' %}<a href="{% url 'employee_from_member' member.pk %}{{ query }}&amp;source=organization">待关联档案</a>{% else %}{{ row.note|default:'待确认' }}{% endif %}</td>
+      </tr>
+    {% endwith %}{% empty %}<tr><td colspan="7" class="empty">{{ period }} 暂无人员明细。</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if new_count and not period.closed and month_ended %}<div class="org-confirm"><button>确认生成本页 {{ new_count }} 份快照</button></div>{% endif %}
+</form>

@@ -10,7 +10,7 @@ from django.db import transaction
 from openpyxl import load_workbook
 
 from workforce.models import Period, RevenueUnit, StaffingDepartment, StaffingMember, StaffingRoster
-from workforce.staffing_employees import match_employee
+from workforce.staffing_employees import basic_employee
 from workforce.identity import identity_parts
 
 
@@ -158,7 +158,7 @@ class Command(BaseCommand):
                 key = values.pop('key')
                 StaffingMember.objects.create(roster=rosters[key], **values)
             for member in StaffingMember.objects.filter(roster__period=period).select_related('roster'):
-                member.employee, _ = match_employee(member)
+                member.employee, _ = basic_employee(member)
                 if member.employee_id:
                     member.save(update_fields=['employee'])
             for team_name, name in retired:

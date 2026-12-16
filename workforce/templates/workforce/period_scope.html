@@ -1,0 +1,44 @@
+<form method="get" class="range" data-analysis-period>
+  {% if dimension == 'time' %}<input type="hidden" name="dimension" value="time">{% endif %}
+  {% if cost_months and request.GET.budget_version %}<input type="hidden" name="budget_version" value="{{ request.GET.budget_version }}">{% endif %}
+  <label for="{{ time_form.mode.id_for_label }}">{{ time_form.mode.label }}</label>{{ time_form.mode }}
+  <span data-period-field="reference">
+    <label for="{{ time_form.month.id_for_label }}">{{ time_form.month.label }}</label>
+    {% if cost_months %}
+      <select name="month" id="{{ time_form.month.id_for_label }}">
+        {% for p in periods %}<option value="{{ p }}" {% if time_form.month.value == p|stringformat:'s' %}selected{% endif %}>{{ p }}</option>
+        {% empty %}<option value="">尚未建立月份</option>{% endfor %}
+      </select>
+    {% else %}{{ time_form.month }}{% endif %}
+  </span>
+  <span data-period-field="custom"><label for="{{ time_form.start_month.id_for_label }}">{{ time_form.start_month.label }}</label> {{ time_form.start_month }}</span>
+  <span data-period-field="custom"><label for="{{ time_form.end_month.id_for_label }}">{{ time_form.end_month.label }}</label> {{ time_form.end_month }}</span>
+  {% if time_form.start_date %}
+  <span data-period-field="dates"><label for="{{ time_form.start_date.id_for_label }}">{{ time_form.start_date.label }}</label> {{ time_form.start_date }}</span>
+  <span data-period-field="dates"><label for="{{ time_form.end_date.id_for_label }}">{{ time_form.end_date.label }}</label> {{ time_form.end_date }}</span>
+  {% endif %}
+  <label for="org">组织</label><select name="org" id="org"><option value="">全部授权组织</option>{% for org in org_options %}<option value="{{ org.pk }}" {% if selected_org == org.pk|stringformat:'s' %}selected{% endif %}>{{ org.name }}</option>{% endfor %}</select>
+  <button class="small secondary">查询</button>
+</form>
+<script>
+(() => {
+  const form = document.querySelector('[data-analysis-period]');
+  const mode = form.elements.mode;
+  const month = form.elements.month;
+  const fields = form.querySelectorAll('[data-period-field]');
+  function updateFields() {
+    const active = mode.value === 'custom' || mode.value === 'dates' ? mode.value : 'reference';
+    for (const field of fields) {
+      field.hidden = field.dataset.periodField !== active;
+      field.querySelector('input, select').disabled = field.hidden;
+    }
+  }
+  mode.addEventListener('change', updateFields);
+  if (month.tagName === 'SELECT') {
+    month.addEventListener('change', () => {
+      if (mode.value === 'month') form.requestSubmit();
+    });
+  }
+  updateFields();
+})();
+</script>

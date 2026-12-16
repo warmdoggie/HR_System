@@ -229,7 +229,7 @@ class Command(BaseCommand):
         return profiles
 
     def finish_business(self, spec, departments, periods, rosters, batch, user):
-        for period in periods:
+        for month_index, period in enumerate(periods):
             for entry, department in zip(spec['departments'], departments):
                 roster = rosters[period.pk, department.pk]
                 members = list(roster.members.filter(left_on__isnull=True))
@@ -249,10 +249,12 @@ class Command(BaseCommand):
                     position_headcounts=approved_positions, basis='模拟库已核定编制；仅在此库生效', is_demo=False)
                 inputs = (dict(work_hours=headcount * 160, person_hours=160, attendance=100)
                           if entry['method'] == 'hours' else dict(business_people=100, support_ratio=headcount))
-                revenue = Decimal(headcount * 150000) if entry['method'] == 'revenue' else Decimal(0)
+                annual_per_capita = 150000 if entry['method'] == 'revenue' else 0
+                revenue = Decimal(entry.get('annual_revenue', (entry['count'] + 1) * annual_per_capita))
                 if department.revenue_unit_id:
                     m.RevenueGoal.objects.create(unit=department.revenue_unit, period=period, value=revenue,
-                        per_capita_value=150000, basis=NOTE)
+                        per_capita_value=annual_per_capita, start_date=date(period.month.year, 1, 1),
+                        end_date=date(period.month.year, 12, 31), basis=NOTE)
                 if entry['method'] != 'revenue':
                     m.StaffingMeasurement.objects.create(department=department, period=period,
                         method=entry['method'], inputs=inputs, basis=NOTE)
@@ -261,10 +263,18 @@ class Command(BaseCommand):
                         team=department.team, method=entry['method'], inputs=inputs,
                         target_unit=department.revenue_unit, target_period=period, start_date=period.month,
                         end_date=end, is_demo=False, basis=NOTE, version=1)
-                actual_revenue = money(revenue * (Decimal('.92') if period == periods[0] else Decimal('1.04')))
+                monthly_revenue = entry.get('monthly_revenue')
+                if monthly_revenue is None:
+                    actual_revenue = money(revenue / 12 * (Decimal('.92') if month_index == 0 else Decimal('1.04')))
+                else:
+                    actual_revenue = money(monthly_revenue[month_index])
                 m.Output.objects.create(organization=department.organization, period=period,
                                         business=department.name, revenue=actual_revenue)
-                for metric, value in [('revenue', revenue), ('per_capita', revenue / headcount), ('cost_rate', Decimal('.20'))]:
+                monthly_per_capita = Decimal(annual_per_capita) / 12
+                if revenue and not annual_per_capita:
+                    monthly_per_capita = money(revenue / entry['count'] / 12)
+                for metric, value in [('revenue', revenue), ('per_capita', monthly_per_capita),
+                                      ('cost_rate', Decimal('.20'))]:
                     m.Target.objects.create(organization=department.organization, period=period,
                                             metric=metric, value=value, basis=NOTE)
                 groups = defaultdict(list)
@@ -297,8 +307,10 @@ class Command(BaseCommand):
                         version='模拟V1', rows=annual_rows, batch=batch)
         for team in m.RevenueUnit.objects.filter(is_team=True):
             for period in periods:
-                values = list(m.RevenueGoal.objects.filter(unit__parent=team, period=period).values_list('value', flat=True))
-                m.RevenueGoal.objects.create(unit=team, period=period, value=sum(values), basis=NOTE)
+                values = m.Target.objects.filter(organization__staffing_department__team=team, period=period,
+                    metric='revenue').values_list('value', flat=True)
+                m.RevenueGoal.objects.create(unit=team, period=period, value=sum(values),
+                    start_date=date(period.month.year, 1, 1), end_date=date(period.month.year, 12, 31), basis=NOTE)
         for index, department in enumerate(departments[:3]):
             application = m.StaffingRequest.objects.create(department=department, period=periods[-1],
                 effective_period=periods[-1], position=spec['departments'][index]['positions'][1],

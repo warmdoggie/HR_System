@@ -1,0 +1,74 @@
+.directory-registration {
+  width: 100%;
+  max-width: 520px;
+  margin: clamp(28px, 6vh, 72px) auto 32px;
+}
+
+.directory-registration.has-preview { max-width: 860px; }
+
+.directory-heading {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.directory-heading p { margin-top: 6px; }
+.directory-download { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; }
+.directory-registration .card { margin: 12px 0; padding: clamp(16px, 3vw, 28px); }
+.directory-registration h2 { overflow-wrap: anywhere; }
+.directory-registration summary { cursor: pointer; }
+.directory-registration details[open] summary { margin-bottom: 16px; }
+
+.directory-upload,
+.directory-match {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 360px;
+  margin-inline: auto;
+}
+
+.directory-upload label,
+.directory-match p {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.directory-upload input[type=file],
+.directory-match select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  font-size: 13px;
+}
+
+.directory-upload input::file-selector-button {
+  margin-inline-end: 10px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.directory-drop {
+  min-width: 0;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+.directory-drop.is-dragging { border-color: var(--teal); background: var(--selected); outline: 2px solid var(--teal); }
+.directory-drop p { margin: 6px 0 10px; font-size: 13px; }
+.directory-drop .directory-drop-error { margin-bottom: 0; color: var(--error); }
+
+.directory-match,
+.directory-registration .table-wrap { margin-block: 18px 14px; }
+.directory-registration .table-wrap select { max-width: 100%; }
+.directory-registration .table-wrap small { display: block; }

@@ -1,7 +1,9 @@
 from collections import defaultdict
+from calendar import monthrange
 from decimal import Decimal
 
-from django.db.models import Sum, F
+from django.db.models import Count, DateField, F, Q, Sum
+from django.db.models.functions import Cast, Coalesce, TruncMonth
 
 from .models import Assignment, Budget, BusinessAllocation, CostLine, Output, Plan
 from .services import capacity
@@ -68,6 +70,102 @@ def department_rows(orgs, period):
     return [dict(organization=org, **summary([org], period)) for org in orgs]
 
 
+def period_department_rows(orgs, start, end, *, by_date=False):
+    orgs = list(orgs)
+    if not orgs:
+        return []
+    first_month, last_month = start.replace(day=1), end.replace(day=1)
+    months = [first_month]
+    while months[-1] < last_month:
+        month = months[-1]
+        months.append(month.replace(year=month.year + (month.month == 12), month=month.month % 12 + 1))
+
+    scope = dict(organization__in=orgs, period__month__range=(first_month, last_month))
+    group = ('organization_id', 'period__month')
+    cost_group = group
+    output_query = Output.objects.filter(**scope)
+    cost_query = CostLine.objects.filter(**scope)
+    month_weights = dict.fromkeys(months, 1)
+    undated = {}
+    if by_date:
+        full_months = []
+        for month in months:
+            month_end = month.replace(day=monthrange(month.year, month.month)[1])
+            month_weights[month] = (min(end, month_end) - max(start, month)).days + 1
+            if start <= month and month_end <= end:
+                full_months.append(month)
+        restricted = Q(date_in_report__isnull=True) & ~Q(period__month__in=full_months)
+        date_scope = Q(date_in_report__range=(start, end)) | Q(date_in_report__isnull=True, period__month__in=full_months)
+        output_query = output_query.alias(date_in_report=F('occurred_on'))
+        cost_query = CostLine.objects.filter(organization__in=orgs).filter(
+            Q(expense__isnull=True, period__month__range=(first_month, last_month)) |
+            Q(expense__occurred_on__range=(start, end)),
+        ).annotate(report_month=Cast(Coalesce(TruncMonth('expense__occurred_on'), 'period__month'), DateField())).alias(
+            date_in_report=Coalesce('expense__occurred_on', 'occurred_on'))
+        cost_group = ('organization_id', 'report_month')
+        undated = {'营收': set(output_query.filter(restricted).values_list(*group)),
+                   '费用': set(cost_query.filter(restricted).values_list(*cost_group))}
+        output_query = output_query.filter(date_scope)
+        cost_query = cost_query.filter(date_scope)
+    revenue = {(org, month): value for org, month, value in
+        output_query.values_list(*group).annotate(value=Sum('revenue'))}
+    costs = {(org, month): value for org, month, value in
+        cost_query.values_list(*cost_group).annotate(value=Sum('amount'))}
+    snapshots = Assignment.objects.filter(**scope).values(*group).annotate(
+        start_count=Count('pk', filter=Q(at_start=True)), end_count=Count('pk', filter=Q(at_end=True)),
+        incomplete=Count('pk', filter=Q(at_start__isnull=True) | Q(at_end__isnull=True)),
+    ).filter(incomplete=0)
+    averages = {(row['organization_id'], row['period__month']): (Decimal(row['start_count']) + row['end_count']) / 2
+        for row in snapshots}
+
+    rows = []
+    for org in orgs:
+        row = dict(organization=org, missing={}, undated={})
+        for field, label, values in (('revenue', '营收', revenue), ('cost', '费用', costs), ('average', '人数', averages)):
+            missing = [month.strftime('%Y-%m') for month in months if (org.pk, month) not in values
+                and (org.pk, month) not in undated.get(label, ())]
+            amounts = [values[org.pk, month] * (month_weights[month] if field == 'average' else 1)
+                for month in months if (org.pk, month) in values]
+            row[field] = sum(amounts, ZERO) if amounts and (not missing or by_date and field != 'average') else None
+            if missing:
+                row['missing'][label] = missing
+            only_month = [month.strftime('%Y-%m') for month in months if (org.pk, month) in undated.get(label, ())]
+            if only_month:
+                row['undated'][label] = only_month
+        people_weight = row['average']
+        weights = sum(month_weights.values())
+        row['average'] = people_weight / weights if people_weight is not None else None
+        row['per_capita'] = row['revenue'] * weights / people_weight if row['revenue'] is not None and people_weight else None
+        row['per_cost'] = row['cost'] * weights / people_weight if row['cost'] is not None and people_weight else None
+        rows.append(row)
+    return rows
+
+
+def compare_department_periods(current_rows, previous_rows, *, by_date=False):
+    previous_by_org = {row['organization'].pk: row for row in previous_rows}
+    for row in current_rows:
+        previous = previous_by_org.get(row['organization'].pk, {})
+        comparison = {}
+        for field in ('revenue', 'cost', 'per_capita', 'per_cost'):
+            current_value, previous_value = row[field], previous.get(field)
+            change = rate = None
+            label = '营收' if field in ('revenue', 'per_capita') else '费用'
+            incomplete = by_date and any(label in window.get(notes, {})
+                for window in (row, previous) for notes in ('missing', 'undated'))
+            if current_value is not None and previous_value is not None and not incomplete:
+                # Use the same cent precision as the amounts shown in the report.
+                current_value = current_value.quantize(Decimal('.01'))
+                previous_value = previous_value.quantize(Decimal('.01'))
+                change = current_value - previous_value
+                if previous_value > 0:
+                    rate = change * 100 / previous_value
+            comparison[field] = dict(current=current_value, previous=previous_value, change=change, rate=rate)
+        row['comparison'] = comparison
+        if by_date:
+            row['prior_missing'] = previous.get('missing', {})
+            row['prior_undated'] = previous.get('undated', {})
+
+
 def personnel_budget_comparison(user, orgs, period, version=''):
     from .models import Period, PersonnelBudgetVersion
     from .planning_uploads import saved_budgets
@@ -114,8 +212,7 @@ def personnel_budget_comparison(user, orgs, period, version=''):
 def personnel_cost_charts(orgs, period, comparison):
     items = CostLine.objects.filter(organization__in=orgs, period=period).values('item').annotate(
         amount=Sum('amount')).order_by('-amount', 'item')
-    return dict(annual_budget=comparison['annual_budget'], actual=comparison['actual'],
-        organization_count=comparison['organization_count'], items=list(items),
+    return dict(organization_count=comparison['organization_count'], items=list(items),
         months=[dict(month=row['month'].strftime('%Y-%m'), actual=row['actual'],
             cumulative=row['cumulative'] if row['actual'] is not None else None,
             organizations=row['organizations'], missing_organizations=row['missing_organizations'])

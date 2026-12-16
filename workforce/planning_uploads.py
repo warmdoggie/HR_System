@@ -14,12 +14,15 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from . import models as m
-from .revenue import can_edit_team, goal_department_groups, record_revision, save_values, snapshot
+from .revenue import can_edit_team, goal_department_groups, record_revision, revenue_target_teams, save_values, snapshot
 from .staffing_approvals import StaffingApprovalForm, approval_version, approvals_for, save_approval
 from .staffing_measurement import StaffingMeasurementForm, measure_staffing
 from .staffing_people import department_directory
+from .workbook_styles import REFERENCE_FILL, add_fill_instructions, mark_columns, mark_reference_sheet
 
 LABELS = {'personnel_budget': '人员预算', 'revenue_goals': '经营目标',
           'staffing_inputs': '编制测算参数', 'staffing_approved': '核定编制', 'staffing_budget': '编制与预算'}
@@ -34,6 +37,29 @@ HEADERS = {
     'staffing_approved': ['业务组编号', '组织名称', '核定编制数', '依据'],
 }
 GOAL_IDENTITY_HEADERS = ['团队', '部门/事业部', '业务组/目标单元', '填报层级', '目标单元编号']
+GOAL_EXAMPLE_SHEET = '填写示例'
+DIRECTORY_HEADERS = ['团队', '部门/事业部', '业务组', '业务组编号']
+CALCULATED_BUDGET_HEADERS = ['新增编制', '年度薪酬预算', '年度合计']
+MEASUREMENT_FIELDS = {'业务人数': 'business_people', '支撑比例（%）': 'support_ratio',
+                      '总标准工时': 'work_hours', '单人可用工时': 'person_hours', '出勤率（%）': 'attendance'}
+
+
+def measurement_values(row):
+    inputs = {field: row.get(label) for label, field in MEASUREMENT_FIELDS.items()}
+    for field in ('support_ratio', 'attendance'):
+        value = inputs[field]
+        if isinstance(value, str) and value.endswith(('%', '％')):
+            inputs[field] = value[:-1]
+    return dict(action='save', method={'比例法': 'ratio', '工时法': 'hours'}.get(row.get('测算方法')),
+                basis=row.get('依据'), **inputs)
+
+
+def directory_cell_value(header, cell):
+    value = cell.value
+    if header in ('支撑比例（%）', '出勤率（%）'):
+        if isinstance(value, (float, int)) and '%' in re.sub(r'"[^"]*"|\\.', '', cell.number_format or ''):
+            return (Decimal(str(value)) * 100).normalize()
+    return value
 
 
 def text(value):
@@ -62,6 +88,17 @@ def goal_paths(directory):
             for key, unit in directory.items()}
 
 
+def add_goal_level_dropdown(sheet, first_row):
+    if first_row > 5001:
+        return
+    dropdown = DataValidation(type='list', formula1='"团队总目标,部门/业务组目标"',
+        allow_blank=True, showDropDown=False, showInputMessage=True,
+        promptTitle='选择填报层级', prompt='整体营收目标选「团队总目标」，下属目标选「部门/业务组目标」。',
+        showErrorMessage=True, errorTitle='填报层级无效', error='请从下拉菜单选择填报层级。')
+    sheet.add_data_validation(dropdown)
+    dropdown.add(f'D{first_row}:D5001')
+
+
 def workbook_bytes(user, kind, period):
     if kind == 'staffing_budget':
         from .planning_bundle import workbook_bytes as bundle_workbook
@@ -73,14 +110,16 @@ def workbook_bytes(user, kind, period):
     guide.append(['归档月份', str(period)])
     guide.append(['编号、名称请保留；可增加行或删除不需修改的行；空白业务行请删除。'])
     guide.append(['先上传校验并核对预览，再确认保存。测算参数不会自动变成核定编制。'])
+    add_fill_instructions(guide)
+    guide.append(['「目录」由系统生成，仅供核对，无需填写。请在有浅蓝色单元格的业务页签填报。'])
     if kind == 'revenue_goals':
         guide.append(['每个团队一个工作表；团队、部门/事业部、业务组/目标单元及编号已预填，请保留组织归属。'])
         guide.append(['填写开始日期、结束日期、营收目标（元）、人均营收目标（元/人）；团队总目标不填写人均营收。'])
         guide.append(['团队总目标与下属目标分别保存，不相加；部门/事业部列用于标明归属，不新增汇总目标。'])
         guide.append(['各团队表均会导入；保留未改的当前值，或删除不需修改的行/工作表；空白金额表示清空目标。'])
-        guide.append(['新增部门或小组：新增一行，编号留空，填写已有授权团队、部门/事业部、业务组/目标单元。填报层级可留空。'])
-        guide.append(['新部门请填写新的部门/事业部名称及其首个目标单元；预览会标出新增，确认后系统创建并生成编号。'])
-        guide.append(['同一团队、部门及名称已存在时识别为更新；已有编号保持原归属，不用于重命名或调动。新增团队需先维护团队目录。'])
+        guide.append(['新增组织时编号留空。管理员可在同一工作簿填写新团队、部门/事业部及业务组，确认后统一创建。'])
+        guide.append(['在填报层级下拉菜单选择「团队总目标」或「部门/业务组目标」。团队总目标的部门/事业部留空。'])
+        guide.append(['同名团队会自动匹配；同一团队、部门及名称已存在时识别为更新。已有编号请保留。'])
     else:
         guide.append(['金额单位：元；比例法及出勤率用百分数，例如10表示10%。'])
         guide.append(['预算年度', period.month.year, '预算企业费率用小数，例如0.285；年度预算按12个月计算，结果列由系统重算。'])
@@ -90,7 +129,8 @@ def workbook_bytes(user, kind, period):
         sheet.append(HEADERS[kind])
     directory = departments(user, period)
     if kind == 'revenue_goals':
-        directory = units(user)
+        target_teams = set(revenue_target_teams().values_list('pk', flat=True))
+        directory = {key: unit for key, unit in units(user).items() if not unit.is_team or unit.pk in target_teams}
         paths = goal_paths(directory)
         goals = {row.unit_id: row for row in m.RevenueGoal.objects.filter(period=period)}
         sheets = {}
@@ -113,14 +153,36 @@ def workbook_bytes(user, kind, period):
         for sheet in sheets.values():
             sheet.freeze_panes = 'E2'
             sheet.auto_filter.ref = sheet.dimensions
+            mark_columns(sheet, reference=[label for label in GOAL_IDENTITY_HEADERS if label != '填报层级'],
+                         prefilled=['填报层级'])
+            add_goal_level_dropdown(sheet, sheet.max_row + 1)
             for row in sheet.iter_rows(min_row=2):
-                for cell in row:
-                    editable = 5 <= cell.column <= 8
-                    cell.fill = PatternFill('solid', fgColor='EEF5FF' if editable else 'F1F4F8')
-                    if editable:
-                        cell.font = Font(color='2357A3')
-                    if cell.column in [7, 8]:
-                        cell.number_format = '#,##0.00'
+                row[6].number_format = row[7].number_format = '#,##0.00'
+                if row[3].value == '团队总目标':
+                    row[7].fill = REFERENCE_FILL
+        if not sheets:
+            fields = HEADERS[kind]
+            sheet = book.create_sheet('目标填报')
+            sheet.append(fields)
+            for line in range(2, 22):
+                sheet.cell(line, len(fields))
+            mark_columns(sheet, reference=['目标单元编号'])
+            add_goal_level_dropdown(sheet, 2)
+            sheet.freeze_panes = 'E2'
+            book.active = sheet
+
+            example = book.create_sheet(GOAL_EXAMPLE_SHEET)
+            example.append(['仅供参考，上传时自动跳过。请在「目标填报」填写本公司的资料。'])
+            example.merge_cells('A1:I1')
+            example['A1'].fill = REFERENCE_FILL
+            example.append(fields)
+            start, end = m.RevenueGoal(period=period).effective_dates
+            example.append(['示例团队', None, '示例团队', '团队总目标',
+                            start.isoformat(), end.isoformat(), 250000, None, None])
+            example.append(['示例团队', '示例事业部', '示例业务组', '部门/业务组目标',
+                            start.isoformat(), end.isoformat(), 200000, 20000, None])
+            mark_columns(example, reference=fields, header_row=2)
+            guide.append(['首次填报请使用「目标填报」页。目标单元编号留空，上传预览后核对新增与更新。'])
     else:
         approvals = approvals_for(directory.values(), period)
         measurements = {row.department_id: row for row in m.StaffingMeasurement.objects.filter(period=period)}
@@ -144,6 +206,8 @@ def workbook_bytes(user, kind, period):
                 sheet.append([key, department.name, {'ratio': '比例法', 'hours': '工时法'}.get(method, ''),
                               *(inputs.get(field, '') for field in ['business_people', 'support_ratio',
                                 'work_hours', 'person_hours', 'attendance']), saved.basis if saved else ''])
+        mark_columns(sheet, reference=['业务组编号', '组织名称',
+            *(CALCULATED_BUDGET_HEADERS if kind == 'personnel_budget' else [])])
     catalog = book.create_sheet('目录')
     if kind == 'revenue_goals':
         catalog.append(GOAL_IDENTITY_HEADERS)
@@ -154,26 +218,39 @@ def workbook_bytes(user, kind, period):
         catalog.append(['业务组编号', '组织名称', '上级部门', '团队'])
         for row in department_directory(user, period):
             catalog.append([str(row['id']), row['name'], row['group'], row['team']])
+    mark_reference_sheet(catalog)
+    return formatted_workbook(book)
+
+
+def formatted_workbook(book, *, widths=None, formulas=(), header_row=1):
     for tab in book:
         if not tab.freeze_panes:
             tab.freeze_panes = 'A2'
-        for cell in tab[1]:
-            cell.font = Font(color='FFFFFF', bold=True)
-            cell.fill = PatternFill('solid', fgColor='36598D')
-        for column in tab.columns:
-            tab.column_dimensions[column[0].column_letter].width = 23
+        for cell in tab[header_row]:
+            if cell.value is not None and cell.fill.patternType is None:
+                cell.font = Font(color='FFFFFF', bold=True)
+                cell.fill = PatternFill('solid', fgColor='36598D')
+        for index, column in enumerate(tab.columns, 1):
+            letter = get_column_letter(index)
+            tab.column_dimensions[letter].width = (widths or {}).get(letter, 23)
             for cell in column:
                 if cell.data_type == 'f' or isinstance(cell.value, str) and cell.value.startswith(('=', '+', '-', '@')):
                     cell.data_type = 's'
+    # Only formulas supplied by the workbook generator are executable.
+    for cell, formula in formulas:
+        cell.value = formula
     output = io.BytesIO()
     book.save(output)
     return output.getvalue()
 
 
-def read_rows(upload, kind, *, sheet_name=None):
+def read_rows(upload, kind, *, sheet_name=None, alternative_headers=()):
     if upload.size > 5 * 1024 * 1024:
         raise ValidationError('文件不能超过5MB。')
-    required = set(HEADERS[kind])
+    if kind == 'staffing_members':
+        required = {'小组归属', '姓名'}
+    else:
+        required = set(DIRECTORY_HEADERS[:3] if kind == 'staffing_directory' else HEADERS[kind])
     if kind == 'revenue_goals':
         required -= {'团队', '部门/事业部', '填报层级'}
     if kind == 'personnel_budget':
@@ -182,6 +259,8 @@ def read_rows(upload, kind, *, sheet_name=None):
 
     def append(values, headers, line, rate='', sheet='CSV'):
         row = {key: text(value) for key, value in zip(headers, values) if key}
+        if kind == 'staffing_directory':
+            row.pop('测算编制（人）', None)
         identity = '业务组/目标单元' if kind == 'revenue_goals' else '组织名称'
         if not any(row.values()) or (row.get(identity) in ['合计', '总计'] and
                                      not row.get('岗位名称') and not row.get('业务组编号')):
@@ -215,15 +294,23 @@ def read_rows(upload, kind, *, sheet_name=None):
             upload.seek(0)
             book = load_workbook(upload, read_only=True, data_only=False)
             try:
+                entry_sheet = {'staffing_directory': '登记名单', 'staffing_members': '成员花名册'}.get(kind)
+                if entry_sheet and entry_sheet not in book.sheetnames:
+                    raise ValidationError(f'缺少“{entry_sheet}”工作表，请下载本页模板。')
                 if sheet_name and sheet_name not in book.sheetnames:
                     raise ValidationError(f'缺少“{sheet_name}”工作表，请使用编制与预算模板；不需更新的sheet保留表头即可。')
                 if sheet_name:
                     from .planning_bundle import SHEETS
                     unknown = set(book.sheetnames) - {'说明', '目录', *SHEETS.values()}
+                    if alternative_headers and kind == 'personnel_budget':
+                        unknown.discard('年度预算汇总')
                     if unknown:
                         raise ValidationError('不识别工作表：' + '、'.join(sorted(unknown)) + '。请保留编制与预算模板中的标准sheet名称。')
                 found = False
-                for sheet in [book[sheet_name]] if sheet_name else book:
+                sheets = [book[entry_sheet]] if entry_sheet else [book[sheet_name]] if sheet_name else book
+                for sheet in sheets:
+                    if kind == 'revenue_goals' and sheet.title == GOAL_EXAMPLE_SHEET:
+                        continue
                     for line, values in enumerate(sheet.iter_rows(max_row=8, max_col=101, values_only=True), 1):
                         headers = [text(value) for value in values]
                         if sheet_name:
@@ -232,7 +319,7 @@ def read_rows(upload, kind, *, sheet_name=None):
                             headers = ['业务组/目标单元' if header == '名称' else header for header in headers]
                         while headers and not headers[-1]:
                             headers.pop()
-                        if not required.issubset(headers):
+                        if not required.issubset(headers) and not (alternative_headers and set(alternative_headers).issubset(headers)):
                             goal_header = '目标单元编号' in headers or ('业务组/目标单元' in headers and
                                 any(label in headers for label in ['营收目标', '人均营收目标', '开始日期', '结束日期']))
                             is_catalog = sheet.title == '目录' and set(headers) == set(GOAL_IDENTITY_HEADERS)
@@ -242,10 +329,13 @@ def read_rows(upload, kind, *, sheet_name=None):
                         if len(headers) > 100 or len([h for h in headers if h]) != len(set(h for h in headers if h)):
                             raise ValidationError('表头列数过多或有重复列。')
                         found = True
+                        rate = text(sheet.cell(2, 2).value) if kind == 'personnel_budget' else ''
                         for row_no, values in enumerate(sheet.iter_rows(min_row=line + 1,
                                 max_row=min(sheet.max_row or 5009, line + 5002),
-                                max_col=len(headers), values_only=True), line + 1):
-                            append(values, headers, row_no, text(sheet.cell(2, 2).value), sheet.title)
+                                max_col=len(headers), values_only=kind != 'staffing_directory'), line + 1):
+                            if kind == 'staffing_directory':
+                                values = [directory_cell_value(header, cell) for header, cell in zip(headers, values)]
+                            append(values, headers, row_no, rate, sheet.title)
                         if sheet.max_row and sheet.max_row > line + 5002:
                             raise ValidationError('工作表超过5000行，请删除多余空行或拆分上传。')
                         break
@@ -305,7 +395,8 @@ def calculate_personnel_budget(row):
     return row
 
 
-def resolve_goal(row, directory, paths):
+def resolve_goal(row, directory, paths, *, create_teams):
+    row.pop('_new_team', None)
     code = row.get('目标单元编号', '')
     name = row.get('业务组/目标单元', row.get('名称', ''))
     if code:
@@ -313,28 +404,40 @@ def resolve_goal(row, directory, paths):
         if not entry or entry.name != name:
             raise ValidationError('编号与名称不一致或未获授权；已有行请保留编号，新增行编号留空。')
     elif row.get('团队'):
-        teams = [entry for entry in directory.values() if entry.is_team and entry.name == row['团队']]
-        if len(teams) != 1:
-            raise ValidationError('所属团队不存在或未获授权；只能在已有授权团队内新增。')
-        team = teams[0]
+        team_name = row['团队']
+        team = next((entry for entry in directory.values() if entry.is_team and entry.name == team_name), None)
+        if team is None:
+            if not create_teams:
+                raise ValidationError('所属团队不存在或未获授权；请由管理员导入新团队。')
+            if len(team_name) > 80 or team_name.startswith('='):
+                raise ValidationError('团队名称最多80字，请填写实际名称。')
+            row['_new_team'] = team_name
         if row.get('填报层级') == '团队总目标':
-            entry = team
-            if name != team.name:
+            if name and name != team_name:
                 raise ValidationError('团队总目标的名称必须与团队名称一致。')
+            if row.get('部门/事业部') not in (None, '', '—'):
+                raise ValidationError('团队总目标的部门/事业部请留空。')
+            row.update({'部门/事业部': '—', '业务组/目标单元': team_name})
+            if team is None:
+                row.update(_id=None, _team_id=None, _decision='新增团队')
+                return None
+            entry = team
         else:
             group = row.get('部门/事业部', '')
             if not name or len(name) > 80 or not group or len(group) > 80 or group in ['—', '未分类部门']:
                 raise ValidationError('编号留空时，请填写部门/事业部及业务组/目标单元，名称最多80字。')
-            matches = [entry for entry in directory.values() if entry.parent_id == team.pk and entry.name == name]
-            entry = matches[0] if matches else None
+            entry = next((entry for entry in directory.values()
+                          if team is not None and entry.parent_id == team.pk and entry.name == name), None)
             if not entry:
                 if row.get('填报层级') not in ['', None, '部门/业务组目标']:
                     raise ValidationError('新增小组的填报层级请留空或填写“部门/业务组目标”。')
-                if m.StaffingDepartment.objects.filter(team=team, name=name).exists():
-                    raise ValidationError('同团队编制目录已有该名称，请先核对目录；不会自动转换已有小组的测算方法。')
-                existing_group = m.StaffingDepartment.objects.filter(team=team, group=group).exists()
-                row.update(_id=None, _team_id=team.pk,
-                    _decision='新增目标单元' if existing_group else '新增部门及目标单元')
+                decision = '新增团队及目标单元'
+                if team is not None:
+                    if m.StaffingDepartment.objects.filter(team=team, name=name).exists():
+                        raise ValidationError('同团队编制目录已有该名称，请先核对目录；不会自动转换已有小组的测算方法。')
+                    existing_group = m.StaffingDepartment.objects.filter(team=team, group=group).exists()
+                    decision = '新增目标单元' if existing_group else '新增部门及目标单元'
+                row.update(_id=None, _team_id=team.pk if team else None, _decision=decision)
                 row.update({'目标单元编号': '', '业务组/目标单元': name, '填报层级': '部门/业务组目标'})
                 return None
     else:
@@ -369,7 +472,7 @@ def validate(user, rows, kind, period, version):
             code = row.get('目标单元编号' if kind == 'revenue_goals' else '业务组编号', '')
             name = row.get('业务组/目标单元', row.get('名称', '')) if kind == 'revenue_goals' else row.get('组织名称', '')
             if kind == 'revenue_goals':
-                entry = resolve_goal(row, directory, paths)
+                entry = resolve_goal(row, directory, paths, create_teams=user.is_superuser)
             else:
                 matches = [entry for entry in directory.values() if entry.name == name]
                 if not code and row.get('团队'):
@@ -394,7 +497,9 @@ def validate(user, rows, kind, period, version):
                 if m.PersonnelBudgetVersion.objects.filter(department=entry, year=period.month.year, version=version).exists():
                     raise ValidationError('该业务组此版本已保存，请使用新版本号。')
             elif kind == 'revenue_goals':
-                key = entry.pk if entry else ('new', row['_team_id'], name)
+                is_team_goal = row['填报层级'] == '团队总目标'
+                key = entry.pk if entry else (row['_team_id'] or row.get('_new_team'), is_team_goal,
+                                              row['业务组/目标单元'])
                 for label in ['营收目标', '人均营收目标']:
                     value = money(row.get(label), label, optional=True)
                     row[label] = str(value) if value is not None else ''
@@ -402,7 +507,7 @@ def validate(user, rows, kind, period, version):
                 if start > end:
                     raise ValidationError('结束日期不能早于开始日期。')
                 row.update(开始日期=start.isoformat(), 结束日期=end.isoformat())
-                if entry and entry.is_team and row['人均营收目标']:
+                if is_team_goal and row['人均营收目标']:
                     raise ValidationError('团队汇总不填写人均营收目标，请在下属目标单元填写。')
             else:
                 key = entry.pk
@@ -418,10 +523,7 @@ def validate(user, rows, kind, period, version):
                 else:
                     if entry.revenue_unit_id:
                         raise ValidationError('目标倒推组请上传经营目标，不单独导入测算参数。')
-                    values.update(action='save', method={'比例法': 'ratio', '工时法': 'hours'}.get(row.get('测算方法')))
-                    for label, field in [('业务人数', 'business_people'), ('支撑比例（%）', 'support_ratio'),
-                                         ('总标准工时', 'work_hours'), ('单人可用工时', 'person_hours'), ('出勤率（%）', 'attendance')]:
-                        values[field] = row.get(label)
+                    values.update(measurement_values(row))
                     form = StaffingMeasurementForm(values)
                 if not form.is_valid():
                     raise ValidationError('；'.join(f'{name}：{", ".join(errors)}' for name, errors in form.errors.items()))
@@ -434,12 +536,17 @@ def validate(user, rows, kind, period, version):
             errors.append(f'{raw.get("_sheet", "CSV")} · 第{raw.get("_row", "?")}行：' + '；'.join(exc.messages))
     if kind == 'revenue_goals':
         by_id = {row['_id']: row for row in clean if row['_id'] is not None}
+        new_team_goals = {row['_new_team']: row for row in clean
+                          if row.get('_new_team') and row['填报层级'] == '团队总目标'}
         for row in clean:
+            if row['填报层级'] == '团队总目标':
+                continue
             unit = directory.get(str(row['_id']))
             team_id = unit.parent_id if unit else row['_team_id']
-            if team_id:
-                parent = by_id.get(team_id)
-                goal = m.RevenueGoal.objects.filter(unit_id=team_id, period=period).first()
+            new_team = row.get('_new_team')
+            if team_id or new_team:
+                parent = by_id.get(team_id) if team_id else new_team_goals.get(new_team)
+                goal = m.RevenueGoal.objects.filter(unit_id=team_id, period=period).first() if team_id and not parent else None
                 dates = ((parent['开始日期'], parent['结束日期']) if parent else
                          tuple(day.isoformat() for day in (goal or m.RevenueGoal(period=period)).effective_dates))
                 if (row['开始日期'], row['结束日期']) != dates:
@@ -484,7 +591,7 @@ def preview_metadata(user, raw, kind, period, version):
         errors.append('预算合计超出图表可精确展示的金额范围，请核对金额和单位。')
     ids = {row['_id'] for row in checked if row['_id'] is not None}
     if kind == 'revenue_goals':
-        ids.update(row['_team_id'] for row in checked if row['_id'] is None)
+        ids.update(row['_team_id'] for row in checked if row['_id'] is None and row['_team_id'] is not None)
     ids = sorted(ids)
     metadata = {'period_id': period.pk, 'version': version, 'year': period.month.year,
                 'ids': ids, 'baseline': baseline(kind, period, ids),
@@ -505,7 +612,7 @@ def preview(user, upload, kind, period, version):
 
 
 @transaction.atomic
-def commit(user, batch_id):
+def commit(user, batch_id, *, audit_action='确认Excel导入'):
     batch = m.ImportBatch.objects.select_for_update().filter(pk=batch_id, owner=user, kind__in=LABELS).first()
     if not batch:
         raise ValidationError('导入批次不存在或不属于当前账号。')
@@ -529,7 +636,7 @@ def commit(user, batch_id):
     if errors:
         raise ValidationError(errors)
     if batch.kind == 'revenue_goals':
-        fields = ['_id', '_team_id', '_decision']
+        fields = ['_id', '_team_id', '_decision', '_new_team']
         expected = [[row.get(key) for key in fields] for row in batch.metadata['preview_rows']]
         resolved = [[row.get(key) for key in fields] for row in checked]
         if expected != resolved:
@@ -540,9 +647,26 @@ def commit(user, batch_id):
                 version=batch.metadata['version'], rows=[row for row in checked if row['_id'] == key], batch=batch)
     elif batch.kind == 'revenue_goals':
         directory = units(user)
+        new_teams = {}
+        for name in sorted({row['_new_team'] for row in checked if row.get('_new_team')}):
+            if not user.is_superuser:
+                raise ValidationError('只有管理员可以导入新团队。')
+            team, created = m.RevenueUnit.objects.get_or_create(name=name, is_team=True)
+            if not created:
+                raise ValidationError('团队目录已有更新，请重新上传并核对预览。')
+            new_teams[name] = team
+            directory[str(team.pk)] = team
+            m.Audit.objects.create(user=user, action='Excel新增团队', detail={
+                'batch': batch.pk, 'team': team.pk, 'name': team.name, 'period': period.pk})
         for row in checked:
             if row['_id'] is not None:
                 continue
+            if new_team := row.pop('_new_team', None):
+                team = new_teams[new_team]
+                row['_team_id'] = team.pk
+                if row['填报层级'] == '团队总目标':
+                    row.update(_id=team.pk, 目标单元编号=str(team.pk))
+                    continue
             team = directory[str(row['_team_id'])]
             previous = snapshot(team, period)
             entry = m.RevenueUnit(name=row['业务组/目标单元'], parent=team)
@@ -569,7 +693,8 @@ def commit(user, batch_id):
             save_values(SimpleNamespace(user=user, POST=post), period, [entry],
                         action=f'Excel导入经营目标 {batch.metadata["version"]}')
         batch.metadata['preview_rows'] = checked
-        batch.metadata['ids'] = sorted(set(ids) | {row['_id'] for row in checked})
+        batch.metadata['ids'] = sorted(set(ids) | {row['_id'] for row in checked} |
+                                      {team.pk for team in new_teams.values()})
         batch.metadata['directory'] = directory_state(user, batch.kind, period, batch.metadata['ids'])
     else:
         for row in checked:
@@ -579,7 +704,7 @@ def commit(user, batch_id):
             (measure_staffing if batch.kind == 'staffing_inputs' else save_approval)(user, form.cleaned_data)
     batch.committed = True
     batch.save(update_fields=['committed', 'metadata'])
-    m.Audit.objects.create(user=user, action='确认Excel导入', detail={
+    m.Audit.objects.create(user=user, action=audit_action, detail={
         'batch': batch.pk, 'kind': batch.kind, 'version': batch.metadata['version'],
         'period': str(period), 'rows': len(checked)})
     return batch

@@ -98,6 +98,54 @@ class TargetForm(forms.ModelForm):
         return value
 
 
+class TimeAnalysisForm(forms.Form):
+    mode = forms.ChoiceField(label='周期', choices=[
+        ('month', '单月'), ('quarter', '季度（按参考月）'), ('custom', '自选月份'),
+    ])
+    month = forms.DateField(label='参考月份', required=False, input_formats=['%Y-%m'],
+        widget=forms.DateInput(format='%Y-%m', attrs={'type': 'month', 'placeholder': 'YYYY-MM'}))
+    start_month = forms.DateField(label='开始月份', required=False, input_formats=['%Y-%m'],
+        widget=forms.DateInput(format='%Y-%m', attrs={'type': 'month', 'placeholder': 'YYYY-MM'}))
+    end_month = forms.DateField(label='结束月份', required=False, input_formats=['%Y-%m'],
+        widget=forms.DateInput(format='%Y-%m', attrs={'type': 'month', 'placeholder': 'YYYY-MM'}))
+    start_date = forms.DateField(label='开始日期', required=False, input_formats=['%Y-%m-%d'],
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
+    end_date = forms.DateField(label='结束日期', required=False, input_formats=['%Y-%m-%d'],
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
+
+    def __init__(self, *args, allow_dates=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if allow_dates:
+            self.fields['mode'].choices = [*self.fields['mode'].choices, ('dates', '自选日期')]
+        else:
+            del self.fields['start_date']
+            del self.fields['end_date']
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.errors:
+            return cleaned
+        mode = cleaned['mode']
+        if mode in ('custom', 'dates'):
+            unit, label = ('date', '日期') if mode == 'dates' else ('month', '月份')
+            start, end = cleaned[f'start_{unit}'], cleaned[f'end_{unit}']
+            if not start or not end:
+                raise forms.ValidationError(f'请选择开始和结束{label}。')
+            if end < start:
+                raise forms.ValidationError(f'结束{label}不能早于开始{label}。')
+        else:
+            start = end = cleaned['month']
+            if not start:
+                raise forms.ValidationError('请选择参考月份。')
+            if mode == 'quarter':
+                start = start.replace(month=((start.month - 1) // 3) * 3 + 1)
+                end = start.replace(month=start.month + 2)
+        if start.year < 2:
+            raise forms.ValidationError('请选择公元 2 年及以后的月份。')
+        cleaned['window'] = (start, end)
+        return cleaned
+
+
 class StaffingSimulationForm(forms.Form):
     department = forms.CharField(label='部门', max_length=80)
     position = forms.CharField(label='岗位', max_length=80)

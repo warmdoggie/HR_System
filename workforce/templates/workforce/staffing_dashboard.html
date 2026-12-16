@@ -5,8 +5,8 @@
 {% block content %}
 {% can_manage_profiles as manage_profiles %}
 <div class="staffing-dashboard" data-staffing-dashboard>
-  <div class="sd-toolbar"><form method="get" class="sd-scope-form"><div><label for="sd-division">部门/事业部</label><select name="division" id="sd-division" onchange="this.form.requestSubmit()">{% include 'workforce/staffing_division_options.html' %}</select></div><div><label for="sd-date">截至日期</label><input type="date" name="date" id="sd-date" value="{{ staffing_date|date:'Y-m-d' }}" max="{{ staffing_today|date:'Y-m-d' }}" onchange="this.form.requestSubmit()"></div></form><div class="sd-actions"><h1 class="sd-toolbar-title" id="sd-measurement-title"><button type="button" class="small sd-measurement-trigger" data-measurement-toggle aria-expanded="false" aria-controls="staffing-measurement">编制测算</button></h1>{% if staffing_request_editable %}<a class="button small secondary" data-hiring-kind="headcount_increase" href="{% url 'hiring' %}?month={{ dashboard_period }}&amp;new=1&amp;kind=headcount_increase">编制调整申请</a><a class="button small" data-hiring-kind="recruitment" href="{% url 'hiring' %}?month={{ dashboard_period }}&amp;new=1">提交招聘材料</a>{% endif %}</div></div>
-  <p><a class="button small secondary" href="{% url 'planning_upload' 'staffing_budget' %}{{ query }}&amp;source=headcount&amp;division={{ staffing_division|urlencode }}">Excel导入编制与预算 ↗</a> <a class="button small secondary" href="{% url 'hiring' %}{% if dashboard_period %}?month={{ dashboard_period }}{% endif %}">招聘与到岗</a></p>
+  <div class="sd-toolbar"><form method="get" class="sd-scope-form"><div><label for="sd-division">部门/事业部</label><select name="division" id="sd-division" onchange="this.form.requestSubmit()">{% include 'workforce/staffing_division_options.html' %}</select></div><div><label for="sd-date">截至日期</label><input type="date" name="date" id="sd-date" value="{{ staffing_date|date:'Y-m-d' }}" max="{{ staffing_today|date:'Y-m-d' }}" onchange="this.form.requestSubmit()"></div></form><div class="sd-actions"><h1 class="sd-toolbar-title" id="sd-measurement-title"><button type="button" class="small sd-measurement-trigger" data-measurement-toggle aria-expanded="false" aria-controls="staffing-measurement">编制测算</button></h1>{% if staffing_request_editable %}<a class="button small secondary" data-hiring-kind="headcount_increase" href="{% url 'hiring' %}?new=1&amp;kind=headcount_increase">编制调整申请</a><a class="button small" data-hiring-kind="recruitment" href="{% url 'hiring' %}?new=1">提交招聘材料</a>{% endif %}</div></div>
+  <p>{% if staffing_directory_editable %}<a class="button small secondary" href="{% url 'directory_registration' %}{% if dashboard_period %}?month={{ dashboard_period }}{% endif %}">批量登记现有部门和小组</a> <a class="button small secondary" href="{% url 'member_registration' %}?date={{ staffing_date|date:'Y-m-d' }}">批量登记现有成员</a> {% endif %}<a class="button small secondary" href="{% url 'planning_upload' 'staffing_budget' %}{{ query }}&amp;source=headcount&amp;division={{ staffing_division|urlencode }}">Excel导入编制与预算 ↗</a> <a class="button small secondary" href="{% url 'hiring' %}">招聘与到岗</a></p>
   <section class="sd-measurement" id="staffing-measurement" aria-labelledby="sd-measurement-title" hidden>
     <form action="{% url 'staffing_measurement' %}" method="post" data-measurement-form>
       {% csrf_token %}<input type="hidden" name="period" value="{{ dashboard_period.pk }}"><input type="hidden" name="version">
@@ -26,8 +26,8 @@
             <p id="sd-hours-help">总标准工时＝各项当月业务量×单件标准工时之和，分钟需换算为小时。单人可用工时填写扣出勤率前的当月排班工时，避免重复折减。</p>
           </fieldset>
           <fieldset data-measurement-inputs="revenue" hidden disabled>
-            <div><label for="sd-measurement-revenue">月度营收目标 / 元</label><input id="sd-measurement-revenue" name="revenue" readonly placeholder="待补充目标"></div>
-            <div><label for="sd-measurement-per-capita">月度人均营收目标 / 元/人</label><input id="sd-measurement-per-capita" name="per_capita" readonly placeholder="待补充目标"></div>
+            <div><label for="sd-measurement-revenue">营收目标 / 元</label><input id="sd-measurement-revenue" name="revenue" readonly placeholder="待补充目标"></div>
+            <div><label for="sd-measurement-per-capita">人均营收目标 / 元/人</label><input id="sd-measurement-per-capita" name="per_capita" readonly placeholder="待补充目标"></div>
           </fieldset>
           <div data-measurement-basis><label for="sd-measurement-basis">数据来源与测算依据（保存时必填）</label><textarea id="sd-measurement-basis" name="basis" rows="2" maxlength="2000" placeholder="说明业务人数、支撑比例或工时的来源与适用范围"></textarea></div>
           <div class="sd-actions sd-measurement-actions"><button type="submit" name="action" value="calculate" class="secondary">计算</button><button type="submit" name="action" value="save">保存测算</button><a data-measurement-target hidden href="{% url 'targets' %}?month={{ dashboard_period }}">维护目标与标准</a></div>
@@ -53,7 +53,16 @@
       <section class="sd-panel"><div class="sd-panel-heading"><h2>岗位编制</h2>{% if staffing_request_editable %}<div class="sd-actions"><button type="button" class="text-button" data-people-action="department">添加部门/小组</button><button type="button" class="small secondary" data-people-action="register">补充人员</button></div>{% endif %}</div>
         <div class="sd-detail-switch" role="group" aria-label="查看小组内容"><button type="button" data-detail-tab="people" aria-pressed="true" aria-controls="sd-people-pane">人员情况</button><button type="button" data-detail-tab="jobs" aria-pressed="false" aria-controls="sd-jobs-pane">岗位图表</button></div>
         <p class="sd-org-path" data-headcount-summary></p>
-        <div id="sd-people-pane" data-people-panel data-editable="{{ staffing_request_editable|yesno:'true,false' }}" data-profiles="{{ manage_profiles|yesno:'true,false' }}"><div class="sd-people-table"></div><p class="sd-people-note"></p></div>
+        <div id="sd-people-pane" data-people-panel data-editable="{{ staffing_request_editable|yesno:'true,false' }}" data-profiles="{{ manage_profiles|yesno:'true,false' }}">
+          <div class="sd-people-table"></div>
+          <section class="sd-first-person" data-first-person-guide hidden aria-labelledby="first-person-title">
+            <h3 id="first-person-title">怎样登记第一位在岗员工？</h3>
+            <p>例如，林晓在「<strong data-example-group></strong>」担任运营专员。点下方按钮，填写员工本人的姓名，选好生效日期，岗位可稍后补充。</p>
+            <p>保存后，员工会出现在本组名单里，并从生效日起计入实际在岗人数。</p>
+            <button type="button" class="small" data-people-action="register">登记第一位员工</button>
+          </section>
+          <p class="sd-people-note"></p>
+        </div>
         <div id="sd-jobs-pane" hidden><div class="sd-legend"><span><i class="sd-approved"></i>核定编制</span><span><i class="sd-actual"></i>实际在岗</span></div><div class="sd-chart" data-chart="jobs"></div></div>
       </section>
       <section class="sd-panel"><div class="sd-panel-heading"><h2>部门空编 / 超编（按核定）</h2><div class="sd-legend"><span><i class="sd-vacant"></i>空编 −</span><span><i class="sd-over"></i>超编 +</span></div></div><div class="sd-chart" data-chart="difference"></div></section>
@@ -76,18 +85,17 @@
     <form action="{% url 'staffing_people' %}" method="post" data-people-form>
       {% csrf_token %}<input type="hidden" name="action"><input type="hidden" name="period" value="{{ dashboard_period.pk }}"><input type="hidden" name="member"><input type="hidden" name="version"><input type="hidden" name="team" value="{{ staffing_team_id }}">
       <div class="sd-panel-heading"><h2 id="sd-person-title">补充人员</h2><button type="button" class="text-button" data-close-people aria-label="关闭人员登记窗口">×</button></div>
-      <fieldset data-change-kind hidden disabled><label for="sd-change-kind">调整类型</label><select id="sd-change-kind" name="change_kind" required><option value="correction">资料更正</option><optgroup label="人员异动"><option value="transfer">调部门 / 调岗</option><option value="departure">离职</option></optgroup></select></fieldset>
+      <input type="hidden" name="change_kind" value="correction">
       <label for="sd-effective-on">生效日期</label><input type="date" name="effective_on" id="sd-effective-on" value="{{ staffing_date|date:'Y-m-d' }}" max="{{ staffing_today|date:'Y-m-d' }}" required>
-      <p class="sd-org-path" data-departure-summary hidden></p>
       <fieldset data-person-fields>
         <label for="sd-person-department">所属部门/小组</label><select id="sd-person-department" name="department" required></select><p class="sd-person-path sd-org-path"></p>
-        <div class="sd-person-grid"><div><label for="sd-person-name">姓名</label><input id="sd-person-name" name="name" maxlength="80" required></div><div><label for="sd-person-level">业务等级</label><select id="sd-person-level" name="business_level"><option value="">待补充</option><option>L0</option><option>L1</option><option>L2</option><option>L3</option><option>L4</option></select></div><div><label for="sd-person-position">岗位</label><input id="sd-person-position" name="position" maxlength="80" list="sd-person-positions" placeholder="未确认可留空"><datalist id="sd-person-positions"></datalist></div><div><label for="sd-person-number">工号（可选）</label><input id="sd-person-number" name="employee_number" maxlength="40" placeholder="参考信息，可后补"></div><div class="sd-person-identity"><label for="sd-person-identity">身份证号（用于关联，可后补）</label><input id="sd-person-identity" name="identity_number" type="password" maxlength="18" autocomplete="new-password" placeholder="填写18位身份证号，末位可为X"><p class="sd-org-path" data-identity-hint></p></div></div>
+        <div class="sd-person-grid"><div><label for="sd-person-name">姓名</label><input id="sd-person-name" name="name" maxlength="80" required></div><div><label for="sd-person-level">业务等级</label><select id="sd-person-level" name="business_level"><option value="">待补充</option><option>L0</option><option>L1</option><option>L2</option><option>L3</option><option>L4</option></select></div><div><label for="sd-person-grade">薪酬职级</label><input id="sd-person-grade" name="salary_grade" maxlength="30" placeholder="如 P3、M1"></div><div><label for="sd-person-position">岗位</label><input id="sd-person-position" name="position" maxlength="80" list="sd-person-positions" placeholder="未确认可留空"><datalist id="sd-person-positions"></datalist></div><div><label for="sd-person-number">工号（可选）</label><input id="sd-person-number" name="employee_number" maxlength="40" placeholder="参考信息，可后补"></div><div class="sd-person-identity"><label for="sd-person-identity">身份证号（用于关联，可后补）</label><input id="sd-person-identity" name="identity_number" type="password" maxlength="18" autocomplete="new-password" placeholder="填写18位身份证号，末位可为X"><p class="sd-org-path" data-identity-hint></p></div></div>
       </fieldset>
       <fieldset data-group-fields hidden disabled>
         <label for="sd-group-parent">所属部门/事业部</label><input id="sd-group-parent" name="group" maxlength="80" list="sd-parent-options" placeholder="例如：业务客户事业部" required><datalist id="sd-parent-options"></datalist>
         <label for="sd-group-name">部门/小组名称</label><input id="sd-group-name" name="group_name" maxlength="80" placeholder="填写实际部门或小组名称" required>
       </fieldset>
-      <fieldset data-change-reason hidden disabled><label for="sd-change-reason">调整原因</label><textarea id="sd-change-reason" name="reason" rows="2" maxlength="1000" required placeholder="说明更正或异动的原因，将随变动记录保留"></textarea></fieldset>
+      <fieldset data-change-reason hidden disabled><label for="sd-change-reason">调整原因</label><textarea id="sd-change-reason" name="reason" rows="2" maxlength="1000" required placeholder="说明更正原因，将随变动记录保留"></textarea></fieldset>
       <p class="sd-person-status sd-application-status" role="status" aria-live="polite"></p>
       <p><a data-profile-link hidden>完善员工档案 →</a></p>
       <div class="sd-application-footer"><button type="button" class="secondary" data-close-people>取消</button><button type="submit">保存</button></div>

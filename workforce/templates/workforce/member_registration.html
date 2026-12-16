@@ -1,0 +1,40 @@
+{% extends 'workforce/base.html' %}{% load static %}
+{% block title %}批量登记现有成员 · HECI Team{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workforce/directory-registration.css' %}"><script defer src="{% static 'workforce/directory-registration.js' %}"></script>{% endblock %}
+{% block toolbar %}{% endblock %}
+{% block content %}
+<div class="directory-registration{% if counts %} has-preview{% endif %}">
+  <header class="directory-heading">
+    <h1>批量登记现有成员</h1>
+    <p>同一张表可登记新成员，也可修改已有成员的蓝色等级列。灰色列保留原值。</p>
+    <form class="directory-download" method="get" action="{% url 'member_registration' %}">
+      <label>花名册日期 <input type="date" name="date" value="{{ day }}" max="{{ today|date:'Y-m-d' }}" required onchange="this.form.requestSubmit()"></label>
+      <button class="button secondary" name="download" value="1">下载成员花名册</button>
+    </form>
+  </header>
+  {% if errors %}<div class="notice error" role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if ready %}
+  <section class="card">
+    <form class="directory-upload" method="post" action="{% url 'member_registration' %}" enctype="multipart/form-data">
+      {% csrf_token %}<input type="hidden" name="_company" value="{{ current_company.pk }}"><input type="hidden" name="date" value="{{ day }}">
+      <div class="directory-drop"><label for="roster-file">已填写的成员花名册</label>
+        <p id="roster-file-hint">拖入一个 XLSX 或 CSV 文件，或点击选择文件。</p>
+        <input type="file" id="roster-file" name="file" accept=".xlsx,.csv" aria-describedby="roster-file-hint" required>
+        <p class="directory-drop-error" role="alert" hidden></p>
+      </div>
+      <button>上传并预览</button>
+    </form>
+  </section>
+  {% endif %}
+  {% if counts %}
+  <section class="card">
+    <h2>登记预览 · {{ day }}</h2>
+    <div class="table-wrap"><table><thead><tr><th>小组归属</th><th>本次新增</th><th>本次更新</th><th>原样保留</th></tr></thead>
+      <tbody>{% for path, totals in counts.items %}<tr><td>{{ path }}</td><td>{{ totals.new }}</td><td>{{ totals.updated }}</td><td>{{ totals.skip }}</td></tr>{% endfor %}</tbody></table></div>
+    {% if skipped %}<details><summary>核对跳过的人员（{{ skipped|length }}）</summary><ul>{% for person in skipped %}<li>{{ person }}</li>{% endfor %}</ul></details>{% endif %}
+    {% if batch %}<form method="post" action="{% url 'member_registration' %}">{% csrf_token %}<input type="hidden" name="_company" value="{{ current_company.pk }}"><input type="hidden" name="batch" value="{{ batch.pk }}"><button>{% if new_count %}确认登记 {{ new_count }} 人{% if update_count %} · {% endif %}{% endif %}{% if update_count %}{% if not new_count %}确认{% endif %}更新 {{ update_count }} 人{% endif %}</button></form>
+    {% else %}<p>名单中的人员资料没有变动。</p>{% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

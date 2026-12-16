@@ -57,7 +57,8 @@ def save_approval(user, values, *, adjustment=None):
     before = dict(headcount=source.headcount if source else None, basis=source.basis if source else '',
                   position_headcounts=source.position_headcounts if source else {})
     approval, _ = StaffingApproval.objects.update_or_create(department=department, period=period,
-        defaults=dict(headcount=values['headcount'], basis=values['basis'], is_demo=False, position_headcounts=positions))
+        defaults=dict(headcount=values['headcount'], basis=before['basis'] if values['basis'] is None else values['basis'],
+                      is_demo=False, position_headcounts=positions))
     Audit.objects.create(user=user, action='调整核定编制', detail=dict(department=department.pk,
         period=period.pk, month=str(period), name=department.name, before=before,
         after=dict(headcount=approval.headcount, basis=approval.basis, position_headcounts=positions)))

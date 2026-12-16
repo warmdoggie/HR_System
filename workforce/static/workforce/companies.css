@@ -1,4 +1,9 @@
 .company-bar{display:flex;align-items:center;gap:12px;padding:4px 4px 16px;font-size:13px;min-width:0}
+.company-bar:has(.operating-time){flex-wrap:wrap;row-gap:8px}
+.operating-time{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;color:var(--muted);font-variant-numeric:tabular-nums}
+.operating-time form{margin:0}
+.operating-time .text-button{padding:0;font-size:inherit;min-height:0}
+@media(max-width:780px){.operating-time{order:1;width:100%;font-size:12px}}
 .company-bar>span{color:var(--muted)}
 .company-bar>strong{overflow-wrap:anywhere;font-weight:600}
 .company-bar>a{margin-left:auto;white-space:nowrap}

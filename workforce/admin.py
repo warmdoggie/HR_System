@@ -343,13 +343,15 @@ class TargetAdmin(FoundationAdmin):
 
 @admin.register(models.RevenueUnit)
 class RevenueUnitAdmin(FoundationAdmin):
-    list_display = ['name', 'is_team', 'parent', 'organization']
+    change_form_template = 'admin/workforce/revenueunit/change_form.html'
+    fields = ['name', 'is_team', 'parent']
+    list_display = ['name', 'is_team', 'parent']
     list_filter = ['is_team', 'parent']
 
-    def get_readonly_fields(self, request, obj=None):
-        if obj and models.StaffingDepartment.objects.filter(revenue_unit=obj).exists():
-            return [*super().get_readonly_fields(request, obj), 'organization']
-        return super().get_readonly_fields(request, obj)
+    def get_changeform_initial_data(self, request):
+        initial = super().get_changeform_initial_data(request)
+        initial.setdefault('is_team', not initial.get('parent'))
+        return initial
 
     def has_add_permission(self, request):
         return request.user.is_superuser
@@ -500,8 +502,16 @@ class BusinessAllocationAdmin(FoundationAdmin):
 
 @admin.register(models.Output)
 class OutputAdmin(FoundationAdmin):
-    list_display = ['organization', 'period', 'business', 'revenue']
+    list_display = ['organization', 'period', 'occurred_on', 'business', 'revenue']
     list_filter = ['period', 'organization']
+
+    @transaction.atomic
+    def changeform_view(self, request, object_id=None, form_url='', extra_context=None):
+        # Lock before Django validates the form so concurrent submissions cannot mix dates and monthly totals.
+        period_id = request.POST.get('period', '')
+        if request.method == 'POST' and period_id.isascii() and period_id.isdecimal() and len(period_id) <= 18:
+            models.Period.objects.select_for_update().filter(pk=period_id).first()
+        return super().changeform_view(request, object_id, form_url, extra_context)
 
 
 @admin.register(models.ImportBatch)
@@ -510,7 +520,7 @@ class ImportBatchAdmin(LedgerAdmin):
 
     def get_queryset(self, request):
         # 人员资料快照只能从有 HR 与人员范围校验的维护入口查看。
-        return super().get_queryset(request).exclude(kind__in=['employee_export', 'employee_upload'])
+        return super().get_queryset(request).exclude(kind__in=['employee_export', 'employee_upload', 'staffing_members'])
 
 
 @admin.register(models.Recruitment)

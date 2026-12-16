@@ -99,10 +99,37 @@ class OperatingSyncTests(TestCase):
         output.save()
         self.assertEqual(target()['percent'], 120)
         self.assertEqual(target()['width'], 100)
-        goal.start_date, goal.end_date = date(2026, 1, 1), date(2026, 12, 31)
+        goal.start_date, goal.end_date = date(2026, 10, 1), date(2026, 12, 31)
         goal.save()
         self.assertIsNone(target()['percent'])
         self.assertEqual(target()['note'], '目标期限与本月不同')
+
+    def test_annual_target_uses_complete_months_up_to_selected_month(self):
+        previous = m.Period.objects.create(month=date(2026, 10, 1))
+        future = m.Period.objects.create(month=date(2026, 12, 1))
+        for period, value in [(previous, 368), (self.period, 416), (future, 600)]:
+            m.Output.objects.create(organization=self.org, period=period, business='渠道', revenue=value)
+        for period in [previous, self.period]:
+            m.RevenueGoal.objects.create(unit=self.team, period=period, value=4800,
+                start_date=date(2026, 1, 1), end_date=date(2026, 12, 31))
+
+        october = self.overview(month='2026-10')
+        november = self.overview()
+        target = next(row for row in november.context['operations']['targets'] if row['team'] == self.team)
+        self.assertEqual(target['actual'], 416)
+        self.assertEqual(target['annual_actual'], 784)
+        self.assertEqual(target['monthly_reference'], 400)
+        self.assertEqual(target['percent'].quantize(Decimal('.1')), Decimal('16.3'))
+        self.assertContains(october, '7.67%')
+        self.assertContains(november, '16.33%')
+        self.assertContains(self.overview(view='details'), '收入齐全 2 / 11 个月')
+
+        other = m.Organization.objects.create(code='SECOND-OPERATING', name='第二测试组')
+        m.StaffingDepartment.objects.create(name=other.name, team=self.team, organization=other)
+        m.Output.objects.create(organization=other, period=self.period, business='渠道', revenue=84)
+        target = next(row for row in self.overview().context['operations']['targets'] if row['team'] == self.team)
+        self.assertEqual(target['annual_actual'], 500)
+        self.assertEqual(target['covered_months'], 1)
 
     def test_missing_team_group_prevents_partial_income_completion_rate(self):
         m.RevenueGoal.objects.create(unit=self.team, period=self.period, value=1000)
@@ -116,7 +143,8 @@ class OperatingSyncTests(TestCase):
             kind='recruitment', position='设计师', count=1, reason='补缺', created_by=self.user, status='ready')
         home = self.overview().context['operations']['hiring']
         module = self.client.get('/hiring/?month=2026-11').context
-        self.assertEqual(home['arrivals'], module['arrivals'])
+        stats = self.client.get('/hiring/?view=stats&year=2026&span=11').context['totals']
+        self.assertEqual(home['arrivals'], stats['arrivals'])
         self.assertEqual(home['arrival'], module['hiring_charts']['arrival'])
         self.assertEqual(home['ready'], 1)
         application.status = 'cancelled'
@@ -190,14 +218,14 @@ class OperatingSyncTests(TestCase):
         self.assertIsNone(self.overview().context['finance_insights']['cost_rate'])
 
     def test_financial_chart_is_hidden_until_records_exist_and_zero_has_no_bar(self):
-        empty = self.overview()
+        empty = self.overview(view='details')
         self.assertFalse(empty.context['has_financial_trend'])
         self.assertIsNotNone(empty.context.get('financial_chart'))
         self.assertIsNone(empty.context['financial_chart'][-1]['cost'])
         batch = m.ImportBatch.objects.create(owner=self.user, committed=True)
         m.CostLine.objects.create(organization=self.org, period=self.period, batch=batch,
             source_system='TEST', source_id='zero', source_row=2, item='工资', kind='direct', amount=0)
-        response = self.overview()
+        response = self.overview(view='details')
         self.assertTrue(response.context['has_financial_trend'])
         self.assertEqual(response.context['financial_chart'][-1]['cost'], 0)
         self.assertIsNone(response.context['financial_chart'][-1]['budget'])
@@ -212,7 +240,7 @@ class OperatingSyncTests(TestCase):
         m.RevenueTeamAccess.objects.create(user=user, team=self.team)
         m.Access.objects.create(user=user, organization=self.org, salary=True)
         self.client.force_login(user)
-        response = self.overview()
+        response = self.overview(view='details')
         self.assertEqual([row['department'].pk for row in response.context['operations']['rows']], [self.department.pk])
         self.assertNotContains(response, '不可见组')
         self.assertNotContains(response, '不可见成员')
@@ -283,7 +311,7 @@ class OperatingSyncTests(TestCase):
         response = self.overview()
         self.assertFalse(response.context['summary']['has_costs'])
         self.assertEqual(response.context['summary']['revenue'], 10000)
-        self.assertFalse(response.context['trend'][-1]['has_costs'])
+        self.assertFalse(self.overview(view='details').context['trend'][-1]['has_costs'])
         self.assertEqual(self.overview(org=legacy.pk).context['summary']['cost'], 341000)
 
     def test_team_goal_visible_before_department_data_has_been_imported(self):

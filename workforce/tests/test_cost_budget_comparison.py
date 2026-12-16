@@ -128,8 +128,38 @@ class CostBudgetComparisonTests(TestCase):
         charts = response.context['cost_charts']
         self.assertEqual(charts['items'], [dict(item='基本工资', amount=10000),
             dict(item='福利费', amount=1000), dict(item='招聘费', amount=-200)])
-        self.assertEqual(charts['annual_budget'], 120000)
-        self.assertEqual(charts['actual'], 1010799)
+        self.assertEqual(response.context['budget_comparison']['annual_budget'], 120000)
+        self.assertEqual(response.context['budget_comparison']['actual'], 1010799)
+
+    def test_expense_charts_and_monthly_costs_follow_both_ledger_views(self):
+        self.cost('137600')
+        for view in ('summary', 'details'):
+            with self.subTest(view=view):
+                response = self.client.get('/costs/', {'month': '2026-03', 'view': view})
+                self.assertContains(response, 'id="cost-trend-chart"', count=1)
+                self.assertContains(response, 'id="cost-items-chart"', count=1)
+                self.assertNotContains(response, '查看科目金额')
+                content = response.content.decode(response.charset)
+                trend = content.index('id="cost-trend-chart"')
+                monthly_costs = content.index('逐月实际费用 ·')
+                self.assertGreater(trend, content.index('id="cost-records"'))
+                self.assertLess(trend, monthly_costs)
+                self.assertLess(monthly_costs, content.index('id="cost-items-chart"'))
+
+    def test_costs_page_keeps_expense_trend_without_the_annual_comparison_chart(self):
+        self.cost('30000')
+
+        response = self.client.get('/costs/', {'month': '2026-03', 'budget_version': 'V1'})
+
+        self.assertContains(response, 'id="cost-trend-chart"')
+        self.assertContains(response, 'id="cost-budget-version"')
+        self.assertContains(response, 'action="/costs/#cost-budget"')
+        self.assertContains(response, '2 个月费用未录齐')
+        self.assertNotContains(response, '请核对实际科目与预算范围')
+        self.assertNotContains(response, 'id="cost-annual-chart"')
+        self.assertNotContains(response, '按已录费用剩余')
+        self.assertNotContains(response, '已录费用占年度预算')
+        self.assertNotIn('annual_budget', response.context['cost_charts'])
 
     def test_salary_and_company_scope_protect_all_months_and_budget_versions(self):
         another = m.Company.objects.create(name='其他公司')
@@ -159,9 +189,10 @@ class CostBudgetComparisonTests(TestCase):
         self.assertNotIn('私有版本', state['versions'])
         self.assertNotIn('其他公司版本', state['versions'])
         for view in ['', 'details']:
-            charts = self.client.get('/costs/', {'month': '2026-03', 'view': view}).context['cost_charts']
+            response = self.client.get('/costs/', {'month': '2026-03', 'view': view})
+            charts = response.context['cost_charts']
             self.assertEqual(charts['items'], [dict(item='基本工资', amount=1000)])
-            self.assertEqual(charts['actual'], 1000)
+            self.assertEqual(response.context['budget_comparison']['actual'], 1000)
         self.assertEqual(self.client.get('/costs/', {'org': private.organization_id}).status_code, 403)
         m.Access.objects.filter(user=reader).update(salary=False)
         self.assertEqual(self.client.get('/costs/').status_code, 403)

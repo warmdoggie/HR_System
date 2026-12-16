@@ -1,15 +1,16 @@
 from calendar import monthrange
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from urllib.parse import urlencode
 
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.urls import reverse
 
 from . import models as m, reports
 from .hiring import capacity_rows, applications_in_period, overview_charts as hiring_charts
 from .budget_dashboard import build_saved_dashboard
 from .planning_uploads import saved_budgets
+from .revenue import revenue_target_teams
 from .staffing_people import department_directory
 from .staffing_approvals import approvals_for
 from .services import shared_test_data
@@ -104,6 +105,15 @@ def overview_charts(operations):
                 matrix=matrix, targets=operations['targets'])
 
 
+def annual_target_progress(organization_ids, month):
+    monthly = m.Output.objects.filter(organization_id__in=organization_ids,
+        period__month__range=(date(month.year, 1, 1), month)).values('period_id').annotate(
+            amount=Sum('revenue'), organizations=Count('organization_id', distinct=True)).filter(
+                organizations=len(organization_ids))
+    amounts = [row['amount'] for row in monthly]
+    return (sum(amounts, Decimal(0)) if amounts else None, len(amounts))
+
+
 def overview_data(user, orgs, period, *, filtered=False):
     directory = department_directory(user, period, shared=True)
     departments = m.StaffingDepartment.objects.filter(pk__in=[row['id'] for row in directory]).select_related(
@@ -157,30 +167,41 @@ def overview_data(user, orgs, period, *, filtered=False):
         missing_people=len(rows) - len(known_people), missing_approvals=len(rows) - len(known_approvals),
         reserved=sum(row['reserved'] for row in rows), over=sum(row['over'] for row in rows),
         available=sum(row['available'] for row in rows) if rows and all(row['available'] is not None for row in rows) else None)
-    teams = m.RevenueUnit.objects.filter(is_team=True)
+    teams = revenue_target_teams()
     if not (user.is_superuser or shared_test_data(user)):
         teams = teams.filter(pk__in=m.RevenueTeamAccess.objects.filter(user=user).values('team_id'))
     targets = []
     if not filtered:
+        month = period.month
+        month_end = month.replace(day=monthrange(month.year, month.month)[1])
+        year_dates = (date(month.year, 1, 1), date(month.year, 12, 31))
         for team in teams:
             goal = goals.get(team.pk)
+            start, end = goal.effective_dates if goal else (None, None)
             target = dict(team=team, value=goal.value if goal else None,
-                start=goal.effective_dates[0] if goal else None, end=goal.effective_dates[1] if goal else None,
-                actual=None, percent=None, width=0, note='待补充收入')
-            team_groups = {d.pk for d in directory_departments if d.team_id == team.pk}
+                start=start, end=end, annual=(start, end) == year_dates, actual=None,
+                annual_actual=None, covered_months=0, monthly_reference=None,
+                percent=None, width=0, note='待补充收入')
+            team_groups = [d for d in directory_departments if d.team_id == team.pk]
             team_rows = [r for r in rows if r['department'].team_id == team.pk]
-            if team_groups and team_groups == {r['department'].pk for r in team_rows} and all(
+            if team_groups and {d.pk for d in team_groups} == {r['department'].pk for r in team_rows} and all(
                     r['revenue'] is not None for r in team_rows):
                 target['actual'] = sum({r['organization'].pk: r['revenue'] for r in team_rows}.values(), Decimal(0))
-            month_end = period.month.replace(day=monthrange(period.month.year, period.month.month)[1])
+            progress_actual = target['actual']
+            if target['annual'] and target['value']:
+                target['monthly_reference'] = target['value'] / 12
+                organization_ids = {d.organization_id for d in team_groups}
+                if organization_ids and organization_ids <= allowed:
+                    target['annual_actual'], target['covered_months'] = annual_target_progress(organization_ids, month)
+                progress_actual = target['annual_actual']
             if not goal or goal.value is None:
                 target['note'] = '待设置目标'
-            elif goal.effective_dates != (period.month, month_end):
+            elif not target['annual'] and (start, end) != (month, month_end):
                 target['note'] = '目标期限与本月不同'
             elif goal.value == 0:
                 target['note'] = '目标为零，不计算完成率'
-            elif target['actual'] is not None:
-                target['percent'] = target['actual'] / goal.value * 100
+            elif progress_actual is not None:
+                target['percent'] = progress_actual / goal.value * 100
                 target['width'] = max(0, min(100, target['percent']))
                 target['note'] = ''
             targets.append(target)
