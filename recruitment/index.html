@@ -315,6 +315,12 @@
 #hc-recruit .coach-sources button:disabled{color:var(--sub);cursor:default}
 #hc-recruit .coach-log{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-block:1px solid var(--line);padding:16px 5px 14px 0;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
 #hc-recruit .coach-log b{font-weight:600}
+#hc-recruit .ai-vote{font-size:12px;color:var(--muted);margin:6px 0 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#hc-recruit .ai-vote button{font:inherit;color:var(--good);padding:4px 7px;background:transparent;border:none;border-radius:9px;cursor:pointer}
+#hc-recruit .ai-vote button:hover,#hc-recruit .ai-vote button[aria-pressed=true]{background:#dcefe7}
+#hc-recruit .ai-vote [hidden]{display:none}
+#hc-recruit .ai-vote a,#hc-recruit .foot a{color:var(--muted);text-decoration:none}
+#hc-recruit .ai-vote a:hover,#hc-recruit .foot a:hover{color:var(--good)}
 #hc-recruit .coach-log article+article{margin-top:14px}
 #hc-recruit .coach-log p{white-space:pre-wrap}
 #hc-recruit .coach-log .question-text{padding:8px 14px;border-radius:16px 16px 3px 16px;background:#e9f1fd;width:fit-content;max-width:90%;margin-left:auto}
@@ -2229,9 +2235,61 @@ const due=(r,compact=false)=>r.task&&!r.due?'<small>未定日期</small>':r.task
 const selected=()=>records.find(r=>r.id===detail)
 // 音频与原件保存在当前浏览器。
 const audioHost='http://127.0.0.1:8767'
-function agentRequest(path,payload,signal){
- return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Interview':'1'},body:JSON.stringify(payload),signal})
+const briefKey=scene=>archiveKey+'.brief.'+me+'.'+scene
+function briefMode(scene){
+ try{return localStorage.getItem(briefKey(scene))==='yes'}catch{return false}
 }
+function agentRequest(path,payload,signal,parent){
+ const headers={'Content-Type':'application/json','X-Interview':'1'}
+ if(parent)headers['X-Agent-Parent']=parent
+ const scene=path==='/document-chat'?'document':path==='/interview-chat'?(payload.live?'interview':'registration'):''
+ if(scene&&briefMode(scene))payload.preference='简短作答，先给结论。保留必要依据和完整草稿。 '+(payload.preference||'')
+ return fetch(path,{method:'POST',headers,body:JSON.stringify(payload),signal})
+}
+function feedbackBar(id,scene){
+ if(!/^[a-f0-9]{32}$/.test(id||''))return ''
+ const brief=scene!=='recording'&&briefMode(scene)
+ return `<div class="ai-vote" data-trace="${id}" data-scene="${scene}">
+ <button type="button" data-rating="helpful">有帮助</button>
+ <button type="button" data-reasons aria-expanded="false">有问题</button>
+ <span hidden><button type="button" data-rating="wrong">依据有误</button><button type="button" data-rating="missing">漏查资料</button><button type="button" data-rating="irrelevant">答非所问</button>
+ ${scene==='recording'?'':'<button type="button" data-rating="brief">以后简短些</button>'}</span>
+ <button type="button" data-default-style ${brief?'':'hidden'}>已精简 · 恢复默认</button>
+ <a href="/agent-monitor#${id}" target="_blank" rel="noopener">运行记录</a><span role="status"></span></div>`
+}
+root.addEventListener('click',async e=>{
+ const b=e.target.closest('.ai-vote button')
+ if(!b)return
+ e.preventDefault();e.stopPropagation()
+ const bar=b.closest('.ai-vote'),status=bar.querySelector('[role=status]'),reset=bar.querySelector('[data-default-style]')
+ const {trace:id,scene}=bar.dataset
+ if(b.hasAttribute('data-reasons')){
+  const panel=b.nextElementSibling
+  panel.hidden=!panel.hidden
+  b.setAttribute('aria-expanded',String(!panel.hidden))
+  return
+ }
+ if(b===reset){
+  try{localStorage.removeItem(briefKey(scene));reset.hidden=true;status.textContent='已恢复默认回复长度'}
+  catch{status.textContent='浏览器未允许保存设置'}
+  return
+ }
+ const rating=b.dataset.rating
+ if(bar.dataset.busy)return
+ bar.dataset.busy='1'
+ try{
+  const res=await agentRequest('/agent-feedback',{id,rating})
+  if(!res.ok){status.textContent=await res.text();return}
+  const result=await res.json()
+  bar.querySelectorAll('[data-rating]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))
+  status.textContent=result.evaluation?'已反馈，已运行离线检查':'已反馈'
+  if(rating==='brief'){
+   try{localStorage.setItem(briefKey(scene),'yes');reset.hidden=false;status.textContent='本机此模块从下次回复起生效'}
+   catch{status.textContent='已反馈，浏览器未允许保存设置'}
+  }
+ }catch{status.textContent='反馈未保存，请重试'}
+ finally{delete bar.dataset.busy}
+},true)
 const timecode=t=>[Math.floor(Math.round(t)/60),Math.round(t)%60].map(n=>String(n).padStart(2,'0')).join(':')
 const recordings=r=>roundsOf(r).flatMap((e,i)=>(e.audio||[]).map(file=>({file,round:roundName(e,i)})))
 const speakerOf=(file,line)=>line.role||(file.candidate===line.speaker?'候选人':file.candidate?'其他人':'待确认')
@@ -2626,7 +2684,7 @@ function recordingReview(file){
  <div class="player"></div><span>${esc(note)}</span>
  <small>“${esc(file.lines[n].text)}”</small>
  <button class="link" data-original="${n}">查看原文 ${icon('right')}</button></article>`).join('')||'<small>本次未找到可直接引用的回答。</small>':'<small>确认候选人后，按岗位要求查找回答依据。</small>'}
- ${review?'<small>依据分析时的岗位标准整理，供面试官核对。</small>':''}`
+ ${review?'<small>依据分析时的岗位标准整理，供面试官核对。</small>'+feedbackBar(review.trace,'recording'):''}`
 }
 async function analyzeRecording(dialog,r,file){
  const who=+dialog.querySelector('#sound-who').value,status=dialog.querySelector('.sound-status')
@@ -2649,15 +2707,17 @@ async function analyzeRecording(dialog,r,file){
  dialog.addEventListener('close',()=>cancel.abort(),{once:true})
  pane.inert=true
  try{
+  let trace
   for(const [i,batch] of batches.entries()){
    status.textContent='正在对照岗位标准查找原话 · '+(i+1)+' / '+batches.length
-   const response=await agentRequest('/recording-review',{context,answers:batch},cancel.signal)
+   const response=await agentRequest('/recording-review',{context,answers:batch},cancel.signal,trace)
+   trace??=response.headers.get('X-Agent-Trace')
    if(!response.ok){status.textContent=await response.text();return}
    items.push(...await response.json())
   }
   if(!dialog.open)return
   file.candidate=who
-  file.review={labels:criteria.map(x=>x[0]),items:items.sort((a,b)=>a.axis-b.axis||a.n-b.n)}
+  file.review={trace,labels:criteria.map(x=>x[0]),items:items.sort((a,b)=>a.axis-b.axis||a.n-b.n)}
   refreshAudio(r)
   dialog.querySelector('.record-review').innerHTML=recordingReview(file)
   renderLines(dialog,r,file)
@@ -4041,7 +4101,7 @@ function interviewAssistant(form,live){
    const answer=await response.text()
    if(controller.signal.aborted)return
    const cited=brief.knowledge.concat(brief.more).filter(x=>answer.includes('['+x.id+']'))
-   reply.innerHTML=`<p>${esc(answer).replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')}</p>`+sources({...brief,knowledge:cited,online:true})
+   reply.innerHTML=`<p>${esc(answer).replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')}</p>`+sources({...brief,knowledge:cited,online:true})+feedbackBar(response.headers.get('X-Agent-Trace'),live?'interview':'registration')
    history.push({role:'user',content:question},{role:'assistant',content:answer})
   }catch{
    if(!controller.signal.aborted)reply.innerHTML='<small>模型未响应，以下是本地检索结果。</small>'+localAdvice(question,brief)
@@ -5155,7 +5215,7 @@ function undoDocument(j){
 }
 function openDocumentAssistant(trigger){
  const layout=trigger.closest('.doc-layout'),j=kbJob
- const connected=location.origin==='http://127.0.0.1:8767'&&['enabled','document'].includes(root.dataset.chat)
+ const connected=location.origin===audioHost&&['enabled','document'].includes(root.dataset.chat)
  const status=connected?esc(root.dataset.model||'AI')+' · 当前文档':'本地指令 · 未接入模型'
  const title=j<0?'公司通用规则':roleTitle(j)
  const panel=document.createElement('aside')
@@ -5538,6 +5598,7 @@ function openDocumentAssistant(trigger){
    if(!panel.isConnected)return
    thinking.hidden=true
    propose(answer)
+   log.insertAdjacentHTML('beforeend',feedbackBar(res.headers.get('X-Agent-Trace'),'document'))
    attachments.length=0;tray.replaceChildren()
    recent.push(['HR',instruction.slice(0,300)],['助手',answer.message.slice(0,300)])
    if(recent.length>4)recent.splice(0,2)
@@ -5695,7 +5756,7 @@ function centerChart(){
 function draw(){
  const current=selected()
  root.innerHTML='<div class="layout">'+header()+'<main>'+(flash?`<div role="status" class="flash">${icon('ok')}${esc(flash)}</div>`:'')+(detail===-1?add():current?profile(current):board())+
- `<div class="foot pair"><span>${storageWarning||(localDemo?keepDemo?"已保存在本机浏览器":"资料仅保存在本机浏览器":"会话预览")}</span><button data-cmd="reset">清空候选人数据</button></div></main></div>`
+ `<div class="foot pair"><span>${storageWarning||(localDemo?keepDemo?"已保存在本机浏览器":"资料仅保存在本机浏览器":"会话预览")}</span>${root.dataset.traces?'<a href="/agent-monitor" target="_blank" rel="noopener">AI 运行记录</a>':''}<button data-cmd="reset">清空候选人数据</button></div></main></div>`
  const currentRole=root.querySelector('.kb-rows [aria-pressed=true]')
  if(currentRole&&currentRole.offsetTop+currentRole.offsetHeight>currentRole.parentElement.clientHeight)currentRole.parentElement.scrollTop=currentRole.offsetTop
  if(page===3&&planning)centerChart()

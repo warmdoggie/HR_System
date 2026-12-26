@@ -8,6 +8,11 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+if __package__:
+    from . import agent_trace
+else:
+    import agent_trace
+
 CHAT_URL = os.getenv("HR_CHAT_URL", "")
 CHAT_MODEL = os.getenv("HR_CHAT_MODEL", "")
 CHAT_ENABLED = bool(CHAT_URL and CHAT_MODEL and (
@@ -43,7 +48,7 @@ class NoChatRedirect(HTTPRedirectHandler):
         return None
 
 
-def record_usage(request_id, model, usage, key):
+def record_usage(request_id, model, usage, key, trace_ref=None):
     """Match by request ID only. Never persist messages, credentials or unrelated log entries."""
     entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"), "model": model,
              "request_id": request_id, "input": usage.get("prompt_tokens"),
@@ -62,6 +67,7 @@ def record_usage(request_id, model, usage, key):
                     break
             except (OSError, ValueError, TypeError, KeyError):
                 continue
+    agent_trace.charge(trace_ref, entry["usd"])
     with token_path().with_name("document-usage.jsonl").open("a", encoding="utf8") as log:
         log.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
@@ -103,9 +109,13 @@ def complete_chat(messages, url, model, key, *, track_usage=False):
     req = Request(url, data=payload, headers=headers)
     with build_opener(NoChatRedirect).open(req, timeout=45) as res:
         result = json.loads(res.read(1024**2))
+        stats = result.get("usage") or {}
+        ref = agent_trace.usage(stats)
         if track_usage:
-            threading.Thread(target=record_usage, daemon=True,
-                             args=(res.headers.get("X-Oneapi-Request-Id"), model, result.get("usage") or {}, key)).start()
+            run = agent_trace.CURRENT.get()
+            # A CLI benchmark exits immediately after its final model response.
+            threading.Thread(target=record_usage, daemon=not (run and run["evaluation"]),
+                             args=(res.headers.get("X-Oneapi-Request-Id"), model, stats, key, ref)).start()
         answer = result["choices"][0]["message"]["content"]
     if not isinstance(answer, str) or not answer.strip():
         raise ValueError

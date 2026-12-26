@@ -3,11 +3,13 @@ import json
 import re
 
 if __package__:
+    from .agent_trace import CURRENT
     from .agent_context import focus_profile, plain, recent_turns, resume_passages, retrieve
     from .agent_runtime import InvalidEdit, check_claims, run_skill
     from .document_agent import edit_document
     from .model_gateway import model_for
 else:
+    from agent_trace import CURRENT
     from agent_context import focus_profile, plain, recent_turns, resume_passages, retrieve
     from agent_runtime import InvalidEdit, check_claims, run_skill
     from document_agent import edit_document
@@ -235,4 +237,8 @@ def run_agent(path, data):
     model = model_for(scene)
     if model is None:
         raise ModelUnavailable
+    run = CURRENT.get()
+    if run is not None:
+        run["scene"] = scene
+        run["model"] = model.name if isinstance(getattr(model, "name", None), str) else "test"
     return handler(data, model)

@@ -16,6 +16,7 @@ import json
 import os
 from html import escape
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -27,9 +28,11 @@ from xml.dom.minidom import parseString
 from zipfile import ZipFile
 
 if __package__:
+    from . import agent_trace, agent_eval
     from .agent_service import ROUTES, InvalidEdit, ModelUnavailable, run_agent
     from .model_gateway import model_for
 else:
+    import agent_trace, agent_eval
     from agent_service import ROUTES, InvalidEdit, ModelUnavailable, run_agent
     from model_gateway import model_for
 
@@ -187,6 +190,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(size))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
+        if getattr(self, "trace_id", None):
+            self.send_header("X-Agent-Trace", self.trace_id)
         self.end_headers()
 
     def reply(self, code, message, kind="text/plain; charset=utf-8"):
@@ -195,6 +200,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self):
+        if self.headers.get("Host") == HOST and self.path == "/agent-monitor":
+            return self.reply(200, PAGE.with_name("agent_monitor.html").read_text(encoding="utf8"),
+                              "text/html; charset=utf-8")
         if self.path == "/offer-template" and self.headers.get("Host") == HOST and self.headers.get("X-Interview") == "1":
             if not OFFER_TEMPLATE.is_file():
                 return self.reply(404, "未配置入职邀请函模板")
@@ -206,15 +214,40 @@ class Handler(BaseHTTPRequestHandler):
         html = PAGE.read_text(encoding="utf-8")
         if model := model_for("document"):
             mode = "enabled" if model_for("registration") else "document"
-            attrs = f'data-chat="{mode}" data-model="{escape(model.name, quote=True)}"'
+            attrs = f'data-chat="{mode}" data-model="{escape(model.name, quote=True)}" data-traces="1"'
             html = html.replace('id="hc-recruit"', f'id="hc-recruit" {attrs}', 1)
+        else:
+            html = html.replace('id="hc-recruit"', 'id="hc-recruit" data-traces="1"', 1)
         self.reply(200, html, "text/html; charset=utf-8")
 
     def do_POST(self):
-        if (self.path not in ROUTES and self.path not in ("/analyze", "/offer-pdf") or self.headers.get("Host") != HOST
+        diagnostics = ("/agent-traces", "/agent-feedback", "/agent-eval")
+        if (self.path not in ROUTES and self.path not in ("/analyze", "/offer-pdf", *diagnostics) or self.headers.get("Host") != HOST
                 or self.headers.get("Origin") != ORIGIN or self.headers.get("X-Interview") != "1"):
             return self.reply(403, "请从本机原型提交。")
         length = self.headers.get("Content-Length", "")
+        if self.path in diagnostics:
+            if not length.isdecimal() or not 0 < int(length) <= 512:
+                return self.reply(413, "无效请求。")
+            try:
+                self.connection.settimeout(10)
+                data = json.loads(self.rfile.read(int(length)))
+                if self.path == "/agent-traces":
+                    result = agent_trace.dashboard()
+                elif self.path == "/agent-eval":
+                    result = agent_eval.evaluate()
+                else:
+                    if not isinstance(data, dict) or set(data) != {"id", "rating"}:
+                        raise ValueError
+                    scene, changed = agent_trace.record_feedback(data["id"], data["rating"])
+                    result = {"saved": True}
+                    if changed and data["rating"] not in ("", "helpful", "brief"):
+                        result["evaluation"] = agent_eval.evaluate(scene=scene, trigger=data["rating"], source=data["id"])
+            except ValueError:
+                return self.reply(422, "反馈无效或原记录已过期。")
+            except (OSError, sqlite3.Error):
+                return self.reply(503, "本机运行记录暂不可用。")
+            return self.reply(200, json.dumps(result, ensure_ascii=False), "application/json; charset=utf-8")
         if self.path == "/offer-pdf":
             if not length.isdecimal() or not 0 < int(length) <= 32768:
                 return self.reply(413, "邀请函内容过长，请精简后重试。")
@@ -234,7 +267,13 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self.connection.settimeout(30)
                 data = json.loads(self.rfile.read(int(length)))
-                answer = run_agent(self.path, data)
+                with agent_trace.trace(ROUTES[self.path][0], self.headers.get("X-Agent-Parent")) as run:
+                    try:
+                        answer = run_agent(self.path, data)
+                    except InvalidEdit:
+                        run["status"] = "rejected"
+                        raise
+                self.trace_id = run["id"]
             except ModelUnavailable:
                 return self.reply(503, "尚未配置对话模型。")
             except InvalidEdit as exc:

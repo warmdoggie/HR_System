@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 运行记录 · 招聘工作台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top right,#fff1d2,transparent 54%),linear-gradient(145deg,#eff0fa,#e5f2ef);background-attachment:fixed;color:#1d302e;font:14px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1140px;margin:auto;padding:40px 24px 80px}
+h1,h2,p{margin:0}h1{font-size:28px;letter-spacing:-1px}h2{font-size:17px}
+button{border:0;border-radius:24px;padding:10px 18px;background:#fff;color:inherit;cursor:pointer;font:inherit}
+button.primary{background:#172521;color:white}button:disabled{opacity:.45}
+header,.top,.actions,.item,.meta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+small,.note,time{color:#5b716c;font-size:12px}.note{margin-top:8px}
+section{background:#ffffffdb;border:1px solid white;border-radius:20px;padding:22px 26px;margin-top:18px;box-shadow:0 6px 24px #36474f06}
+details{border-top:1px solid #e6eeea;margin-top:10px;padding-top:10px}
+summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+summary:hover,details[open]>summary{color:#00695a}
+details:target{scroll-margin-top:20px;background:#e8f7f1;border-radius:12px;padding:14px}
+.grid{display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr .8fr .8fr;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+.titles{font-size:12px;color:#5b716c;margin-top:22px}
+.steps{padding:12px 16px;margin:10px 0;background:#f4f7f6;border-radius:12px;overflow-wrap:anywhere}
+.item{padding:6px 0}.item+.item{border-top:1px solid #e2ebe8}
+.ok,.warn{padding:3px 9px;border-radius:14px;display:inline-block;font-size:12px;width:fit-content}
+.ok{color:#146651;background:#ddf4ea}.warn{color:#8e4c11;background:#fff0d3}
+.count{font-weight:600;font-size:16px}a{color:#13675e}#msg{color:#925114}
+@media(max-width:760px){main{padding:24px 12px}section{padding:16px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.titles{display:none}.meta{font-size:13px}}
+</style>
+<main>
+<header><div><h1>AI 运行记录</h1><p class="note">仅本机 · 最近 500 个任务 · 不记录对话、简历或录音正文</p></div>
+<div class="actions"><button id="reload">刷新</button><button id="run" class="primary">运行离线评估</button></div></header>
+<p id="msg" role="status"></p>
+<section><div class="top"><h2>回归评估</h2><small>离线使用预设回答，实测使用合成材料调用模型</small></div><div id="reports"></div></section>
+<section><div class="top"><h2>反馈与待复核项</h2><small id="summary"></small></div><div id="queue"></div></section>
+<section><div class="top"><h2>任务明细</h2><small id="total"></small></div>
+<div class="grid titles"><span>场景</span><span>状态</span><span>调用</span><span>输入 / 输出 Token</span><span>耗时</span><span>费用 USD</span></div>
+<div id="tasks"></div><p class="note">点击任务查看步骤。费用按请求匹配到账单后显示。缺少用量或账单时显示未知。录音按整次分析汇总。</p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const scenes={document:'岗位知识库',interview:'现场面试',registration:'面试登记',recording:'录音分析'}
+const tools={read:'查阅岗位',search:'检索岗位知识',section:'加载文档章节',resume:'补查简历',round:'读取往轮问答',standard:'读取能力标准'}
+const ratings={helpful:'有帮助',brief:'希望简短',wrong:'依据有误',missing:'漏查资料',irrelevant:'答非所问'}
+const tips={wrong:'核对原文定位和复核结果，补充反例。',missing:'检查检索范围与命中数量，补测不同问法。',irrelevant:'对照选用的工具与任务，核对问题理解。'}
+const stamp=value=>new Date(value).toLocaleString('zh-CN',{hour12:false})
+const seconds=ms=>ms<1000?ms+' ms':(ms/1000).toFixed(1)+' 秒'
+const sum=(rows,key)=>rows.reduce((n,r)=>n+r[key],0)
+const total=(rows,key)=>rows.length&&rows.every(r=>Number.isFinite(r[key]))?
+ (key==='usd'?'$'+sum(rows,key).toFixed(6):sum(rows,key).toLocaleString()):'未知'
+const badge=(ok,text)=>'<span class="'+(ok?'ok':'warn')+'">'+esc(text)+'</span>'
+const item=(label,value)=>'<div class="item"><span>'+label+'</span><small>'+value+'</small></div>'
+function step(s){
+ if(s.kind==='context')return item('加载任务资料',[
+  [s.rules,'条规则'],[s.fields,'个字段'],[s.references,'条参考'],[s.excerpts,'份简历材料'],[s.segments,'段回答']
+ ].filter(x=>x[0]).map(x=>x.join(' ')).join(' · ')||'基础资料')
+ if(s.kind==='model')return item(({generate:'模型生成',repair:'模型纠错',verify:'模型复核'})[s.phase]+(s.failed?' · 失败':''),
+  (s.input??'—')+' / '+(s.output??'—')+' Token · '+seconds(s.ms)+' · '+total([s],'usd'))
+ if(s.kind==='tool')return item(tools[s.name],(['search','resume','round'].includes(s.name)?'命中 '+s.hits+' 条 · ':'')+seconds(s.ms))
+ if(s.kind==='validation')return item('结果校验',s.ok?'通过':'未通过')
+ if(s.kind==='blocked')return item('工具请求','已拦截')
+ if(s.kind==='evidence')return item('依据核对',s.checked+' 条 · '+s.flagged+' 条待核实'+(s.conflict?' · 冲突 '+s.conflict:'')+(s.insufficient?' · 依据不足 '+s.insufficient:'')+(s.unchecked?' · 未核对 '+s.unchecked:''))
+ return ''
+}
+function renderTask(t){
+ const steps=t.runs.flatMap(r=>r.steps),calls=steps.filter(s=>s.kind==='model')
+ const status=t.runs.find(r=>r.status!=='ok')?.status
+ const label=status==='failed'?'失败':status==='rejected'?'已拦截':steps.some(s=>s.flagged)?'待核实':'完成'
+ return `<details id="${t.id}"><summary class="grid"><span><b>${scenes[t.scene]}</b>${t.evaluation?' · 实测':''}<br><time>${stamp(t.time)}</time></span>
+ <span>${badge(label==='完成',label)} <small>${ratings[t.feedback]||''}</small></span>
+ <span>模型 ${calls.length} · 工具 ${steps.filter(s=>s.kind==='tool').length}</span>
+ <span>${total(calls,'input')} / ${total(calls,'output')}</span>
+ <span>${seconds(sum(t.runs,'ms'))}</span><span>${total(calls,'usd')}</span></summary>
+ <div class="steps"><small>${esc(t.model||'未取得模型信息')} · ${t.id}</small>
+ ${t.runs.map((r,i)=>(t.runs.length>1?'<p>第 '+(i+1)+' 批</p>':'')+r.steps.map(step).join('')).join('')}</div></details>`
+}
+function renderReport(r){
+ const n=r.cases.filter(c=>c.passed).length
+ return `<details><summary class="meta"><span>${r.mode==='live'?'真实模型实测':r.trigger==='manual'?'离线检查':'反馈触发 · '+ratings[r.trigger]}　${badge(n===r.cases.length,n+' / '+r.cases.length+' 通过')}</span><time>${stamp(r.time)}</time></summary>
+ ${r.source?'<p class="note"><a href="#'+esc(r.source)+'">反馈来源</a> · 仅检查固定样本，原问题仍需人工复核。</p>':''}
+ ${r.cases.map(c=>item(scenes[c.scene]+' · '+esc(c.label),esc(c.reason||'')+' '+badge(c.passed,c.passed?'通过':'未通过')+(c.trace?' <a href="#'+c.trace+'">查看任务</a>':''))).join('')}</details>`
+}
+function focusHash(){
+ const dest=$(location.hash.slice(1))
+ if(dest?.tagName==='DETAILS'){dest.open=true;dest.scrollIntoView()}
+}
+async function load(check=false){
+ $('msg').textContent=''
+ $('run').disabled=$('reload').disabled=true
+ try{
+  const post=path=>fetch(path,{method:'POST',headers:{'X-Interview':'1','Content-Type':'application/json'},body:'{}'})
+  if(check&&!(await post('/agent-eval')).ok)throw Error()
+  const response=await post('/agent-traces')
+  if(!response.ok)throw Error()
+  const {tasks,reports}=await response.json()
+  $('reports').innerHTML=reports.map(renderReport).join('')||'<p class="note">尚未运行评估。</p>'
+  const ratingsGiven=tasks.filter(t=>t.feedback),groups={}
+  for(const t of ratingsGiven.filter(t=>tips[t.feedback]))(groups[t.scene+'-'+t.feedback]??=[]).push(t)
+  $('summary').textContent=ratingsGiven.length+' 条反馈 · '+ratingsGiven.filter(t=>t.feedback==='helpful').length+' 条有帮助 · '+ratingsGiven.filter(t=>t.feedback==='brief').length+' 条希望简短'
+  $('queue').innerHTML=Object.values(groups).sort((a,b)=>b.length-a.length).map(group=>{
+   const t=group[0]
+   return item(scenes[t.scene]+' · '+ratings[t.feedback]+' × '+group.length,tips[t.feedback]+' <a href="#'+t.id+'">最近任务</a>')
+  }).join('')||'<p class="note">没有待复核的反馈。</p>'
+  $('total').textContent=tasks.length+' 个任务'
+  $('tasks').innerHTML=tasks.map(renderTask).join('')||'<p class="note">使用工作台助手后可查看记录。</p>'
+  focusHash()
+ }catch{$('msg').textContent='读取失败，请确认本机工作台服务正在运行。'}
+ finally{$('run').disabled=$('reload').disabled=false}
+}
+$('run').onclick=()=>load(true)
+$('reload').onclick=()=>load()
+window.onhashchange=focusHash
+load()
+</script>
+</html>
