@@ -5,12 +5,14 @@ import re
 
 
 if __package__:
-    from .agent_runtime import InvalidEdit, retrieve, run_skill
+    from .agent_context import recent_turns, retrieve
+    from .agent_runtime import InvalidEdit, run_skill
 else:
-    from agent_runtime import InvalidEdit, retrieve, run_skill
+    from agent_context import recent_turns, retrieve
+    from agent_runtime import InvalidEdit, run_skill
 
 
-def apply_operations(fields, references, operations, allow_references):
+def apply_operations(fields, references, operations, allow_references, visible):
     values = [f["draft"] for f in fields]
     refs = {r["id"]: dict(r) for r in references}
     if not isinstance(operations, list) or len(refs) != len(references):
@@ -22,13 +24,13 @@ def apply_operations(fields, references, operations, allow_references):
         action, i = op.get("op"), op.get("id")
         if action in ("set", "move"):
             text = op.get("text")
-            if type(i) is not int or not 0 <= i < len(fields) or not isinstance(text, str):
-                raise InvalidEdit("修改指向了当前文档之外的字段。")
+            if type(i) is not int or i not in visible or not isinstance(text, str):
+                raise InvalidEdit("只能修改已读取的当前文档字段。")
             if action == "set":
                 values[i] = text.strip()
             else:
                 target = op.get("to")
-                if (type(target) is not int or not 0 <= target < len(fields) or i == target
+                if (type(target) is not int or target not in visible or i == target
                         or not text.strip() or values[i].count(text) != 1):
                     raise InvalidEdit("无法唯一定位要移动的原文，请指出起止位置。")
                 values[i] = values[i].replace(text, "", 1).strip()
@@ -41,7 +43,7 @@ def apply_operations(fields, references, operations, allow_references):
             while i in refs:
                 i += "_"
             refs[i] = {"id": i, "type": op["type"], "probe": ""}
-        elif action in ("delete", "update") and isinstance(i, str) and i in refs:
+        elif action in ("delete", "update") and isinstance(i, str) and i in visible and i in refs:
             if action == "delete":
                 del refs[i]
                 continue
@@ -104,6 +106,32 @@ def document_images(images):
     return images
 
 
+def focus_document(doc):
+    """Keep original IDs even if the model only sees a subset of a large draft."""
+    sections = {}
+    fields = doc["fields"]
+    if len(json.dumps(fields, ensure_ascii=False)) > 2500:
+        names = [(f["section"], f.get("name", "")) for f in fields]
+        selected = {section for section, _ in retrieve(doc["instruction"], names, 5)}
+        if not selected:
+            content = [(f["section"], f["draft"]) for f in fields]
+            selected.update(section for section, _ in retrieve(doc["instruction"], content, 2))
+        selected.update(f["section"] for f in fields if "original" in f)
+        if not selected:
+            selected.add("profile")
+        doc["fields"] = []
+        for f in fields:
+            if f["section"] in selected or f["section"] == "rules" or f.get("kind") in ("axis", "order"):
+                doc["fields"].append(f)
+            else:
+                sections.setdefault(f["section"], []).append(f)
+    refs = doc["references"]
+    if len(json.dumps(refs, ensure_ascii=False)) > 2000:
+        doc["references"] = retrieve(doc["instruction"], refs, 3, budget=1800)
+        sections["references"] = [ref for ref in refs if ref not in doc["references"]]
+    return sections
+
+
 def edit_document(data, complete):
     if not isinstance(data, dict) or data.get("version") != 2:
         raise InvalidEdit("文档助手已更新，请刷新页面。")
@@ -122,40 +150,37 @@ def edit_document(data, complete):
     experience = context.get("experience", [])
     doc = dict(title=data["title"], fields=fields, instruction=instruction, references=refs,
                context={k: context[k] for k in ("plan", "companyRules") if context.get(k)})
+    sections = focus_document(doc)
     if experience:
-        doc["context"]["experience"] = retrieve(instruction, experience, fallback=True)
+        doc["context"]["experience"] = retrieve(instruction, experience, budget=1800)
     if context.get("recent"):
-        doc["context"]["recent"] = [[role, text[:300]] for role, text in context["recent"][-4:]]
+        history = [[role, text[:300]] for role, text in context["recent"][-4:]]
+        doc["context"]["recent"] = recent_turns(instruction, history)
     sources = {}
-    knowledge = list(experience)
+    knowledge = [{"content": row} for row in experience]
     selected = dict(data.get("sources", {}))
     catalog = data.get("catalog") or {}
-    if catalog:
-        # Only the local server sees the catalog. Offer the model a short list of relevant titles.
-        matches = retrieve(instruction, list(catalog.items()), limit=6)
-        for key, source in matches:
-            selected.setdefault(key, source)
-        for key, item in catalog.items():
-            if key not in selected:
-                knowledge.extend({"title": item["title"], "content": r}
-                                 for group in ("fields", "references", "experience") for r in item.get(group, []))
-    for key, source in selected.items():
+    for key, source in {**catalog, **selected}.items():
         # Omit candidate information and never widen the document read scope.
         item = {k: source[k] for k in ("title", "fields", "references", "experience") if k in source}
         if "fields" in item:
             for group in ("fields", "references", "experience"):
                 records = item.get(group, [])
-                knowledge.extend({"title": item["title"], "content": r} for r in records)
-                if group != "fields":
-                    item[group] = retrieve(instruction, records, fallback=True)
+                knowledge.extend({"sourceKey": key, "title": item["title"], "content": r} for r in records)
         sources[key] = item
+    if sources:
+        matches = retrieve(instruction, list(sources.items()), limit=6)
+        doc["available"] = {key: sources[key]["title"] for key in selected}
+        doc["available"].update({key: source["title"] for key, source in matches})
 
     def validate(answer):
         if "operations" not in answer:
             raise InvalidEdit("模型没有返回完整的操作清单，请重试。")
-        changes, updated = apply_operations(fields, refs, answer["operations"], editable)
+        visible = {f["id"] for f in doc["fields"]}
+        visible.update(r["id"] for r in doc["references"] if isinstance(r["id"], str))
+        changes, updated = apply_operations(fields, refs, answer["operations"], editable, visible)
         return json.dumps({"message": answer["message"][:800], "changes": changes,
                            "references": updated}, ensure_ascii=False)
 
-    return run_skill("document", doc, complete, validate, sources=sources, knowledge=knowledge,
+    return run_skill("document", doc, complete, validate, sources=sources, knowledge=knowledge, sections=sections,
                      preference=data.get("preference", ""), images=document_images(data.get("images", [])))

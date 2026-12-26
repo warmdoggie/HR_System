@@ -2229,6 +2229,9 @@ const due=(r,compact=false)=>r.task&&!r.due?'<small>未定日期</small>':r.task
 const selected=()=>records.find(r=>r.id===detail)
 // 音频与原件保存在当前浏览器。
 const audioHost='http://127.0.0.1:8767'
+function agentRequest(path,payload,signal){
+ return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Interview':'1'},body:JSON.stringify(payload),signal})
+}
 const timecode=t=>[Math.floor(Math.round(t)/60),Math.round(t)%60].map(n=>String(n).padStart(2,'0')).join(':')
 const recordings=r=>roundsOf(r).flatMap((e,i)=>(e.audio||[]).map(file=>({file,round:roundName(e,i)})))
 const speakerOf=(file,line)=>line.role||(file.candidate===line.speaker?'候选人':file.candidate?'其他人':'待确认')
@@ -2627,11 +2630,11 @@ function recordingReview(file){
 }
 async function analyzeRecording(dialog,r,file){
  const who=+dialog.querySelector('#sound-who').value,status=dialog.querySelector('.sound-status')
- const answers=file.lines.flatMap((line,n)=>(line.role?line.role==='候选人':who===line.speaker)?[{n,text:line.text}]:[])
+ const answers=file.lines.flatMap((line,n)=>(line.role?line.role==='候选人':who===line.speaker)?[{n,text:line.text,role:'候选人'}]:[])
  if(!answers.length){status.textContent='请先试听并选出候选人，或在原始转写里标注候选人。';return}
  const round=recordings(r).find(x=>x.file===file).round
  const info=portraitInfo(r.j),criteria=criteriaFor(r.j)
- const context={job:jobs[r.j][0],round,criteria,rules:rulesFor(r.j),
+ const context={job:jobs[r.j][0],round,criteria,rules:rulesFor(r.j),knowledge:jobKnowledge(r.j),
   portrait:Object.fromEntries([...portraitFields.profile,...portraitFields.screen,...portraitFields.traits]
    .filter(([key])=>info[key]).map(([key,label])=>[label,info[key]]))}
  const batches=[]
@@ -2641,15 +2644,14 @@ async function analyzeRecording(dialog,r,file){
   batches.at(-1).push(row)
   length+=row.text.length
  }
- if(!confirm(`确认${who?'说话人 '+who+' 为候选人（单独标注优先）':'候选人标注无误'}，并已获授权？\n将本轮录音中标为候选人的 ${answers.length} 段文字、岗位画像、能力标准及招聘规则发送给 ${root.dataset.model} 分析。共 ${batches.length} 批，不发送音频。`))return
+ if(!confirm(`确认${who?'说话人 '+who+' 为候选人（单独标注优先）':'候选人标注无误'}，并已获授权？\n将本轮录音中标为候选人的 ${answers.length} 段文字、岗位画像、能力标准、同岗参考及招聘规则按需发送给 ${root.dataset.model} 分析。共 ${batches.length} 批，有引用时会核对原话，不发送音频。`))return
  const pane=dialog.querySelector('.sound-page'),cancel=new AbortController(),items=[]
  dialog.addEventListener('close',()=>cancel.abort(),{once:true})
  pane.inert=true
  try{
   for(const [i,batch] of batches.entries()){
    status.textContent='正在对照岗位标准查找原话 · '+(i+1)+' / '+batches.length
-   const response=await fetch('/recording-review',{method:'POST',headers:{'X-Interview':'1','Content-Type':'application/json'},
-    body:JSON.stringify({context,answers:batch}),signal:cancel.signal})
+   const response=await agentRequest('/recording-review',{context,answers:batch},cancel.signal)
    if(!response.ok){status.textContent=await response.text();return}
    items.push(...await response.json())
   }
@@ -3867,28 +3869,29 @@ const interviewSkills=[
  {id:'verify',label:'哪些还需核实',intent:/核实|验证|疑点|风险|缺口|夸大|不足/},
  {id:'questions',label:'生成面试问题',intent:/怎么问|提问|问法|面试题|面试问题|设计问题|出题/}
 ]
-function interviewBrief(j,question,resume,previous){
- const rules=rulesFor(j)
- const follow=/^(还有|还需|继续|再|那|具体|进一步|举例|为什么)/.test(question)
- const skill=interviewSkills.find(x=>x.label===question||x.intent?.test(question))
-  ||(follow&&interviewSkills.find(x=>x.id===previous))||interviewSkills[0]
+function jobKnowledge(j){
  const entries=manual.filter(x=>x.j===j)
  for(const record of inJob(j)){
   for(const round of roundsOf(record))for(const qa of round.qa){
    if(qa.rule?.approved)entries.push(qa.rule)
   }
  }
- const words=terms(question),context=resume.slice(0,80000)
- const ranked=entries.map(x=>{
+ return entries.map((x,i)=>{
   const isQuestion=x.type==='question'
-  const text=x.topic+' '+x.behavior+' '+x.basis
-  const rank=score(text,words)*10+score(context,terms(x.topic))+(skill.id==='questions'&&isQuestion?3:0)
-  return {x,isQuestion,rank}
- }).sort((a,b)=>b.rank-a.rank)
- const rankedKnowledge=ranked.map(({x,isQuestion},i)=>({
-  id:(isQuestion?'问题':'经验')+(i+1),topic:x.topic,kind:isQuestion?'面试题':'面试经验',
-  text:x.behavior,basis:x.basis,question:isQuestion?x.behavior:x.type==='reference'?'':x.probe||'',note:x.type==='reference'?x.probe:undefined
- }))
+  return {
+   id:(isQuestion?'问题':'经验')+(i+1),topic:x.topic,kind:isQuestion?'面试题':'面试经验',
+   text:x.behavior,basis:x.basis,question:isQuestion?x.behavior:x.type==='reference'?'':x.probe||'',note:x.type==='reference'?x.probe:undefined
+  }
+ })
+}
+function interviewBrief(j,question,resume,previous){
+ const rules=rulesFor(j)
+ const follow=/^(还有|还需|继续|再|那|具体|进一步|举例|为什么)/.test(question)
+ const skill=interviewSkills.find(x=>x.label===question||x.intent?.test(question))
+  ||(follow&&interviewSkills.find(x=>x.id===previous))||interviewSkills[0]
+ const words=terms(question),context=resume.slice(0,80000)
+ const rank=x=>score(x.topic+' '+x.text+' '+x.basis,words)*10+score(context,terms(x.topic))+(skill.id==='questions'&&x.kind==='面试题'?3:0)
+ const rankedKnowledge=jobKnowledge(j).map(x=>({x,rank:rank(x)})).sort((a,b)=>b.rank-a.rank).map(row=>row.x)
  return {skill:skill.id,rules,knowledge:rankedKnowledge.slice(0,3),more:rankedKnowledge.slice(3)}
 }
 function coachPanel(){
@@ -3962,8 +3965,8 @@ function interviewAssistant(form,live){
   if(live&&!rules.length&&!knowledge.length)return ''
   if(!rules.length)lines.push('<p>未配置适用的招聘规则，不能将岗位经验当作硬性要求。</p>')
   for(const k of knowledge)lines.push(quote(esc(k.id+' · '+k.topic+' · '+k.kind),[k.text,k.basis,k.note,k.question!==k.text?k.question:''].filter(Boolean).join('\n')))
-  if(!knowledge.length)lines.push('<p>该岗位暂无已确认的经验或面试题。</p>')
-  return `<details class="sources"><summary>本次查阅 · ${rules.length?'招聘规则 '+rules.length+' 条':'未配置招聘规则'} · 岗位知识 ${knowledge.length} 条</summary>${lines.join('')}</details>`
+  if(!knowledge.length&&!brief.online)lines.push('<p>该岗位暂无已确认的经验或面试题。</p>')
+  return `<details class="sources"><summary>本次查阅 · ${rules.length?'招聘规则 '+rules.length+' 条':'未配置招聘规则'} · ${brief.online?'引用岗位知识':'岗位知识'} ${knowledge.length} 条</summary>${lines.join('')}</details>`
  }
  function localAdvice(question,brief){
   if(!brief)return '请先在左侧选择岗位。'
@@ -4025,19 +4028,20 @@ function interviewAssistant(form,live){
   if(brief)lastSkill=brief.skill
   if(!connected||!profile||(!live&&!raw)){message(localAdvice(question,brief));return}
   if(live&&!allowed){
-   allowed=confirm('本次面试提问会将岗位资料、招聘规则、简历、历轮反馈与问答及近期对话发给已配置的模型。不会发送现场音频或笔记。确认已获授权并继续？')
+   allowed=confirm('将按需发送岗位知识、招聘规则、简历、历轮反馈与问答及近期对话给已配置的模型。引用时会由同一模型复核依据。不会发送现场音频或笔记。确认已获授权并继续？')
    if(!allowed){log.lastElementChild.remove();input.value=question;return}
   }
   const controller=request=new AbortController()
   const reply=message(live?'正在对照岗位和面试资料…':'已查阅招聘规则和岗位知识，正在核对简历…')
   get('.coach-compose button').disabled=true
   try{
-   const response=await fetch('/interview-chat',{method:'POST',headers:{'Content-Type':'application/json','X-Interview':'1'},body:JSON.stringify({profile,brief,live:!!live,preference:assistantPreference(),resume:raw,history:history.slice(-8),question}),signal:controller.signal})
+   const response=await agentRequest('/interview-chat',{profile,brief,live:!!live,preference:assistantPreference(),resume:raw,history:history.slice(-8),question},controller.signal)
+   if(response.status===422||response.status===413){reply.textContent=await response.text();return}
    if(!response.ok)throw Error()
    const answer=await response.text()
    if(controller.signal.aborted)return
-   const cited=brief.more.filter(x=>answer.includes('['+x.id+']'))
-   reply.innerHTML=`<p>${esc(answer).replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')}</p>`+sources({...brief,knowledge:brief.knowledge.concat(cited)})
+   const cited=brief.knowledge.concat(brief.more).filter(x=>answer.includes('['+x.id+']'))
+   reply.innerHTML=`<p>${esc(answer).replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')}</p>`+sources({...brief,knowledge:cited,online:true})
    history.push({role:'user',content:question},{role:'assistant',content:answer})
   }catch{
    if(!controller.signal.aborted)reply.innerHTML='<small>模型未响应，以下是本地检索结果。</small>'+localAdvice(question,brief)
@@ -4046,7 +4050,7 @@ function interviewAssistant(form,live){
   }
  }
  get('.coach-mode').textContent=connected?'AI 对话':'本地预览 · 未接模型'
- get('.coach-note').textContent=connected?'发送时将把招聘规则、岗位知识、简历原文和近期对话交给已配置的模型。':'本地检索招聘规则、岗位知识和简历原文，建议供 HR 核实。'
+ get('.coach-note').textContent=connected?'按需查阅招聘规则、岗位知识、简历和近期对话。':'本地检索招聘规则、岗位知识和简历原文，建议供 HR 核实。'
  if(live){
   get('.coach-note').textContent=connected?'基于档案和岗位资料回答。录音结束后可转写分析。':'当前使用本地岗位资料，未接入模型。'
   input.placeholder='问问本轮该核实什么，或输入刚才的回答…'
@@ -5195,7 +5199,7 @@ function openDocumentAssistant(trigger){
    showSettings(false);gear.focus()
   }catch{get('.helper-options .pair small').textContent='浏览器无法保存偏好'}
  }
- searchAll.onchange=()=>{get('.helper-compose small').textContent=(root.dataset.model||'AI')+(searchAll.checked?' · 跨岗位检索':' · 当前文档')}
+ searchAll.onchange=()=>{if(!searchAll.checked)recent.length=0;get('.helper-compose small').textContent=(root.dataset.model||'AI')+(searchAll.checked?' · 跨岗位检索':' · 当前文档')}
  const log=get('.helper-log'),review=get('.helper-review'),scroll=get('.helper-scroll')
  const thinking=get('.helper-thinking'),elapsed=get('.helper-thinking time')
  const recent=[]
@@ -5522,8 +5526,7 @@ function openDocumentAssistant(trigger){
     experience:confirmedExperience(j),recent
    }
    const documentFields=fields.map((f,id)=>({id,key:f.key,name:fieldTitle(f),section:f.section,kind:f.kind,original:f.value===draft[id]?undefined:f.value,draft:draft[id],limit:f.limit}))
-   const res=await fetch('/document-chat',{method:'POST',headers:{'Content-Type':'application/json','X-Interview':'1'},signal:controller.signal,
-    body:JSON.stringify({version:2,title,fields:documentFields,references:refs,sources:namedSources(instruction,j),catalog:searchAll.checked?searchableJobs(j):undefined,preference:assistantPreference(),context,instruction,images:images.length?images:undefined})})
+   const res=await agentRequest('/document-chat',{version:2,title,fields:documentFields,references:refs,sources:searchAll.checked?namedSources(instruction,j):undefined,catalog:searchAll.checked?searchableJobs(j):undefined,preference:assistantPreference(),context,instruction,images:images.length?images:undefined},controller.signal)
    if(res.status===422||res.status===413){
     thinking.hidden=true
     line(await res.text())

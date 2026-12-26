@@ -6,38 +6,32 @@ Restart the service after changing settings. Use an approved endpoint only:
 sending a question forwards the applicable rules, job knowledge, resume text,
 job profile and recent conversation. Document editing sends the current document,
 applicable rules, draft and editing instructions without candidate records.
-Set HR_DOC_URL, HR_DOC_MODEL and optionally HR_DOC_API_KEY to override only
-the document assistant with a Chat Completions compatible endpoint.
+Set HR_DOC_URL, HR_DOC_MODEL and optionally HR_DOC_API_KEY to override
+documents and recording review, plus live interviews if HR_CHAT is disabled.
 On Windows the local Youlong model can also answer explicitly authorized
 questions during a live interview. The microphone stream stays local.
 Without either configuration, the page uses offline keyword lookup.
 """
 import json
 import os
-import re
 from html import escape
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
-import time
 import webbrowser
-from datetime import datetime
-from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.dom.minidom import parseString
 from zipfile import ZipFile
 
 if __package__:
-    from .agent_runtime import run_skill
-    from .document_agent import edit_document, InvalidEdit
+    from .agent_service import ROUTES, InvalidEdit, ModelUnavailable, run_agent
+    from .model_gateway import model_for
 else:
-    from agent_runtime import run_skill
-    from document_agent import edit_document, InvalidEdit
+    from agent_service import ROUTES, InvalidEdit, ModelUnavailable, run_agent
+    from model_gateway import model_for
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = Path(__file__).with_name("index.html")
@@ -53,174 +47,6 @@ HOST = "%s:%d" % ADDRESS
 ORIGIN = "http://" + HOST
 BUSY = threading.Lock()
 RATE = 16000
-CHAT_URL = os.getenv("HR_CHAT_URL", "")
-CHAT_MODEL = os.getenv("HR_CHAT_MODEL", "")
-CHAT_ENABLED = bool(CHAT_URL and CHAT_MODEL and (
-    CHAT_URL.startswith("https://") or (CHAT_URL.startswith("http://")
-    and urlsplit(CHAT_URL).hostname in ("localhost", "127.0.0.1", "::1"))))
-DOC_URL = os.getenv("HR_DOC_URL", "")
-DOC_MODEL = os.getenv("HR_DOC_MODEL", "")
-DOC_OVERRIDE = bool(DOC_URL or DOC_MODEL)
-if DOC_OVERRIDE and not (DOC_MODEL and (DOC_URL.startswith("https://") or (
-        DOC_URL.startswith("http://") and urlsplit(DOC_URL).hostname in ("localhost", "127.0.0.1", "::1")))):
-    raise ValueError("请同时配置 HR_DOC_MODEL 和完整的 HTTPS 或本机 HR_DOC_URL。")
-if os.name == "nt" and not (DOC_OVERRIDE or CHAT_ENABLED):
-    if __package__:
-        from .youlong_token import read_token, token_path
-    else:
-        from youlong_token import read_token, token_path
-
-
-def document_model():
-    if DOC_OVERRIDE:
-        return DOC_MODEL
-    if CHAT_ENABLED:
-        return CHAT_MODEL
-    if os.name == "nt" and token_path().is_file():
-        model_path = token_path().with_suffix(".model")
-        if model_path.is_file():
-            return model_path.read_text(encoding="utf-8").strip()
-    return ""
-
-
-INTERVIEW_SKILLS = {
-    "compare": "对照岗位要求。列出有简历原句支持的相关经历和仍待核实的差距，不做总体打分。",
-    "verify": "优先核实。针对招聘规则、简历缺口和已确认的风险经验，给出一至三项验证方法和观察点。",
-    "questions": "准备面试题。参考岗位题库，针对本人经历设计两至三个行为问题，注明考察能力和原文依据。",
-}
-
-
-class NoChatRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
-def chat_answer(data):
-    """Forward only a user-initiated turn to the configured chat completions endpoint."""
-    if not isinstance(data, dict):
-        raise ValueError
-    profile, resume, question = data.get("profile"), data.get("resume"), data.get("question")
-    brief = data.get("brief")
-    history = data.get("history", [])
-    live = data.get("live") is True
-    if (not isinstance(profile, dict) or not isinstance(resume, str) or (not live and not resume.strip())
-            or not isinstance(brief, dict) or brief.get("skill") not in INTERVIEW_SKILLS
-            or not isinstance(brief.get("rules"), list) or not isinstance(brief.get("knowledge"), list)
-            or not isinstance(question, str) or not question.strip() or len(question) > 1500
-            or not isinstance(history, list)):
-        raise ValueError
-    recent = []
-    for turn in history[-8:]:
-        if (not isinstance(turn, dict) or turn.get("role") not in ("user", "assistant")
-                or not isinstance(turn.get("content"), str)):
-            raise ValueError
-        recent.append([turn["role"], turn["content"][:500]])
-    context = {"招聘规则": brief["rules"], "岗位资料": profile, "同岗经验与题库": brief["knowledge"],
-               "简历原文": resume, "recent": recent}
-    task = dict(task=INTERVIEW_SKILLS[brief["skill"]], instruction=question, context=context)
-    if live:
-        task["task"] += (" 正在面试中。先给可直接使用的简短问法或核实重点，参考岗位和已有面试记录。"
-                         "没有简历时只依据已提供的资料。档案摘要和前轮反馈不是简历原话。"
-                         "无法听到正在录制的声音，不推测现场回答。")
-
-    def validate(answer):
-        evidence = answer.get("evidence")
-        if not isinstance(evidence, list) or any(not isinstance(t, str) or not t.strip() or t not in resume for t in evidence):
-            raise InvalidEdit("证据必须是简历原文中的连续文字。")
-        message = answer["message"].strip()
-        ids = {r["id"] for r in brief["rules"] + brief["knowledge"]}
-        for step in context.get("results", []):
-            ids.update(r["id"] for r in step["matches"])
-        if not message or any(key not in ids for key in re.findall(r"\[([^\]]+)\]", message)):
-            raise InvalidEdit("请核对回复和引用编号。")
-        return message + "".join("\n简历原文　" + text for text in evidence)
-
-    complete = partial(complete_chat, document=True) if live and not CHAT_ENABLED else complete_chat
-    return run_skill("interview", task, complete, validate,
-                     knowledge=brief["knowledge"] + brief.get("more", []), preference=data.get("preference", ""))
-
-
-def review_interview(data):
-    context = data["context"]
-    axes = context["criteria"]
-    lines = data["answers"]
-    if not isinstance(axes, list) or not axes or not isinstance(lines, list) or not lines:
-        raise InvalidEdit("请先确认候选人和岗位标准。")
-    if any(type(row.get("n")) is not int or row["n"] < 0 or not row["text"].strip() for row in lines):
-        raise InvalidEdit("转写片段缺失，请重新选择说话人。")
-    allowed = {row["n"] for row in lines}
-
-    def validate(result):
-        evidence = result.get("evidence")
-        if not isinstance(evidence, list) or len(evidence) > 2 * len(axes):
-            raise InvalidEdit("请按要求返回 evidence 数组，每个维度最多两条。")
-        checked = []
-        for item in evidence:
-            if not isinstance(item, dict):
-                raise InvalidEdit("请返回含 axis、n、note 的对象。")
-            axis, n, note = item.get("axis"), item.get("n"), item.get("note")
-            if (type(axis) is not int or not 0 <= axis < len(axes)
-                    or type(n) is not int or n not in allowed or not isinstance(note, str)
-                    or not 0 < len(note.strip()) <= 160):
-                raise InvalidEdit("只能引用给定的维度下标和回答原编号，说明限 160 字。")
-            checked.append({"axis": axis, "n": n, "note": note.strip()})
-        return json.dumps(checked, ensure_ascii=False)
-
-    return run_skill("recording", {"context": context, "answers": lines},
-                     lambda messages: complete_chat(messages, document=True), validate)
-
-
-def document_answer(data):
-    return edit_document(data, lambda messages: complete_chat(messages, document=True))
-
-
-def record_usage(request_id, model, usage, key):
-    """Match by request ID only. Never persist messages, credentials or unrelated log entries."""
-    entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"), "model": model,
-             "request_id": request_id, "input": usage.get("prompt_tokens"),
-             "output": usage.get("completion_tokens"), "quota": None, "usd": None}
-    if request_id:
-        req = Request("https://api.aigege.one/api/log/token", headers={"Authorization": "Bearer " + key})
-        for delay in (1, 4):
-            time.sleep(delay)
-            try:
-                with build_opener(NoChatRedirect).open(req, timeout=8) as res:
-                    rows = json.load(res)["data"]
-                row = next((r for r in rows if r["request_id"] == request_id and r["type"] == 2), None)
-                if row is not None:
-                    entry["quota"] = row["quota"]
-                    entry["usd"] = row["quota"] / 500_000
-                    break
-            except (OSError, ValueError, TypeError, KeyError):
-                continue
-    with token_path().with_name("document-usage.jsonl").open("a", encoding="utf8") as log:
-        log.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
-
-def complete_chat(messages, *, document=False):
-    if document and DOC_OVERRIDE:
-        url, model, key = DOC_URL, DOC_MODEL, os.getenv("HR_DOC_API_KEY")
-    elif CHAT_ENABLED:
-        url, model, key = CHAT_URL, CHAT_MODEL, os.getenv("HR_CHAT_API_KEY")
-    elif document and (model := document_model()):
-        url, key = "https://api.aigege.one/v1/chat/completions", read_token()
-    else:
-        raise ValueError
-    payload = json.dumps({"model": model, "messages": messages, "stream": False},
-                         ensure_ascii=False).encode()
-    headers = {"Content-Type": "application/json"}
-    if key:
-        headers["Authorization"] = "Bearer " + key
-    req = Request(url, data=payload, headers=headers)
-    with build_opener(NoChatRedirect).open(req, timeout=45) as res:
-        result = json.loads(res.read(1024**2))
-        if document and not DOC_OVERRIDE and not CHAT_ENABLED:
-            threading.Thread(target=record_usage, daemon=True,
-                             args=(res.headers.get("X-Oneapi-Request-Id"), model, result.get("usage") or {}, key)).start()
-        answer = result["choices"][0]["message"]["content"]
-    if not isinstance(answer, str) or not answer.strip():
-        raise ValueError
-    return answer.strip()
 
 
 def load_models():
@@ -378,14 +204,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != HOST or self.path != "/":
             return self.reply(404, "Not found")
         html = PAGE.read_text(encoding="utf-8")
-        if model := document_model():
-            mode = "enabled" if CHAT_ENABLED else "document"
-            attrs = f'data-chat="{mode}" data-model="{escape(model, quote=True)}"'
+        if model := model_for("document"):
+            mode = "enabled" if model_for("registration") else "document"
+            attrs = f'data-chat="{mode}" data-model="{escape(model.name, quote=True)}"'
             html = html.replace('id="hc-recruit"', f'id="hc-recruit" {attrs}', 1)
         self.reply(200, html, "text/html; charset=utf-8")
 
     def do_POST(self):
-        if (self.path not in ("/analyze", "/interview-chat", "/document-chat", "/recording-review", "/offer-pdf") or self.headers.get("Host") != HOST
+        if (self.path not in ROUTES and self.path not in ("/analyze", "/offer-pdf") or self.headers.get("Host") != HOST
                 or self.headers.get("Origin") != ORIGIN or self.headers.get("X-Interview") != "1"):
             return self.reply(403, "请从本机原型提交。")
         length = self.headers.get("Content-Length", "")
@@ -401,20 +227,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(503, "PDF 生成失败，请检查本机 LibreOffice 和邀请函模板。")
             self.header(200, len(pdf), "application/pdf")
             return self.wfile.write(pdf)
-        handlers = {"/interview-chat": chat_answer, "/document-chat": document_answer,
-                    "/recording-review": review_interview}
-        if self.path in handlers:
-            if not CHAT_ENABLED and not document_model():
-                return self.reply(503, "尚未配置对话模型。")
-            limit = (9 if self.path == "/document-chat" else 1) * 1024**2
+        if self.path in ROUTES:
+            limit = ROUTES[self.path][2]
             if not length.isdecimal() or not 0 < int(length) <= limit:
                 return self.reply(413, "消息过大，请减少附件或缩短内容。")
             try:
                 self.connection.settimeout(30)
                 data = json.loads(self.rfile.read(int(length)))
-                if self.path == "/interview-chat" and not CHAT_ENABLED and data.get("live") is not True:
-                    return self.reply(503, "尚未配置对话模型。")
-                answer = handlers[self.path](data)
+                answer = run_agent(self.path, data)
+            except ModelUnavailable:
+                return self.reply(503, "尚未配置对话模型。")
             except InvalidEdit as exc:
                 return self.reply(422, str(exc))
             except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):

@@ -1,9 +1,9 @@
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from recruitment.document_agent import InvalidEdit, edit_document
-from recruitment.interview_audio import chat_answer, review_interview
+from recruitment.agent_service import chat_answer, review_interview, run_agent
 
 
 class RuntimeTests(unittest.TestCase):
@@ -71,22 +71,21 @@ class RuntimeTests(unittest.TestCase):
                                more=[dict(id="经验4", text="交期核实")]))
         for error in (dict(message="[经验4]核查", evidence=["夸大业绩"]),
                       dict(message="[经验6]核查", evidence=[])):
-            model = self.model(dict(search="交期"), error, dict(message="[经验4]核查", evidence=["核查交期"]))
-            with patch("recruitment.interview_audio.complete_chat", model):
-                self.assertIn("简历原文　核查交期", chat_answer(data))
-            self.assertNotIn("经验4", str(self.turns[-3]))
-            self.assertIn("correction", self.turns[-1])
+            model = self.model(dict(search="交期"), error, dict(message="[经验4]核查", evidence=["核查交期"]),
+                               dict(verdicts=["supported"]))
+            self.assertIn("简历原文　核查交期", chat_answer(data, model))
+            self.assertNotIn("经验4", str(self.turns[-4]))
+            self.assertIn("correction", self.turns[-2])
 
     def test_live_interview_can_ask_about_prior_round_without_a_cv(self):
         data = dict(profile={"上轮反馈": "核对个人分工"}, resume="", question="怎么核实？",
                     brief=dict(skill="questions", rules=[], knowledge=[]))
-        with patch("recruitment.interview_audio.CHAT_ENABLED", False), patch(
-                "recruitment.interview_audio.complete_chat",
-                return_value=json.dumps(dict(message="哪些工作是你独立完成的？", evidence=[]))) as complete:
-            with self.assertRaises(ValueError):
-                chat_answer(data)
-            self.assertIn("独立完成", chat_answer(dict(data, live=True)))
-            self.assertTrue(complete.call_args.kwargs["document"])
+        complete = Mock(return_value=json.dumps(dict(message="哪些工作是你独立完成的？", evidence=[])))
+        with self.assertRaises(ValueError):
+            chat_answer(data, complete)
+        with patch("recruitment.agent_service.model_for", return_value=complete) as select:
+            self.assertIn("独立完成", run_agent("/interview-chat", dict(data, live=True)))
+            select.assert_called_once_with("interview")
             self.assertIn("核对个人分工", complete.call_args.args[0][1]["content"])
 
     def test_recording_only_uses_provided_segments_and_axes(self):
@@ -96,11 +95,11 @@ class RuntimeTests(unittest.TestCase):
         for invalid in (dict(item, axis=1), dict(item, n=0), dict(item, n=True)):
             bad = json.dumps(dict(message="", evidence=[invalid]))
             good = json.dumps(dict(message="", evidence=[dict(item, start=456, quote="编造")]))
-            with patch("recruitment.interview_audio.complete_chat", side_effect=[bad, good]) as model:
-                self.assertEqual(json.loads(review_interview(task)), [item])
-                self.assertEqual(model.call_count, 2)
-            with patch("recruitment.interview_audio.complete_chat", return_value=bad), self.assertRaises(InvalidEdit):
-                review_interview(task)
+            model = Mock(side_effect=[bad, good, '{"verdicts":["supported"]}'])
+            self.assertEqual(json.loads(review_interview(task, model)), [item])
+            self.assertEqual(model.call_count, 3)
+            with self.assertRaises(InvalidEdit):
+                review_interview(task, Mock(return_value=bad))
 
     def test_no_network_retry(self):
         def timeout(_):
