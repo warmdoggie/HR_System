@@ -2228,7 +2228,7 @@ let quick=-1
 const due=(r,compact=false)=>r.task&&!r.due?'<small>未定日期</small>':r.task?`<small class="${r.due<today?'urgent':r.due===today?'today':''}">${compact&&r.due<today?icon('clock'):''}${r.due<today?'逾期 '+(today-r.due)+' 天':r.due===today?'今天':r.due===today+1?'明天':date(r.due)}${!compact&&r.due<=today+1?' · '+date(r.due):''}${r.time?' '+esc(r.time):''}</small>`:''
 const selected=()=>records.find(r=>r.id===detail)
 // 音频与原件保存在当前浏览器。
-const audioHost='http://127.0.0.1:8766'
+const audioHost='http://127.0.0.1:8767'
 const timecode=t=>[Math.floor(Math.round(t)/60),Math.round(t)%60].map(n=>String(n).padStart(2,'0')).join(':')
 const recordings=r=>roundsOf(r).flatMap((e,i)=>(e.audio||[]).map(file=>({file,round:roundName(e,i)})))
 const speakerOf=(file,line)=>line.role||(file.candidate===line.speaker?'候选人':file.candidate?'其他人':'待确认')
@@ -5151,7 +5151,7 @@ function undoDocument(j){
 }
 function openDocumentAssistant(trigger){
  const layout=trigger.closest('.doc-layout'),j=kbJob
- const connected=location.origin==='http://127.0.0.1:8766'&&['enabled','document'].includes(root.dataset.chat)
+ const connected=location.origin==='http://127.0.0.1:8767'&&['enabled','document'].includes(root.dataset.chat)
  const status=connected?esc(root.dataset.model||'AI')+' · 当前文档':'本地指令 · 未接入模型'
  const title=j<0?'公司通用规则':roleTitle(j)
  const panel=document.createElement('aside')

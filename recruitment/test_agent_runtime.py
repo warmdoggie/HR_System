@@ -2,8 +2,8 @@ import json
 import unittest
 from unittest.mock import patch
 
-from scripts.document_agent import InvalidEdit, edit_document
-from scripts.interview_audio import chat_answer, review_interview
+from recruitment.document_agent import InvalidEdit, edit_document
+from recruitment.interview_audio import chat_answer, review_interview
 
 
 class RuntimeTests(unittest.TestCase):
@@ -72,7 +72,7 @@ class RuntimeTests(unittest.TestCase):
         for error in (dict(message="[经验4]核查", evidence=["夸大业绩"]),
                       dict(message="[经验6]核查", evidence=[])):
             model = self.model(dict(search="交期"), error, dict(message="[经验4]核查", evidence=["核查交期"]))
-            with patch("scripts.interview_audio.complete_chat", model):
+            with patch("recruitment.interview_audio.complete_chat", model):
                 self.assertIn("简历原文　核查交期", chat_answer(data))
             self.assertNotIn("经验4", str(self.turns[-3]))
             self.assertIn("correction", self.turns[-1])
@@ -80,8 +80,8 @@ class RuntimeTests(unittest.TestCase):
     def test_live_interview_can_ask_about_prior_round_without_a_cv(self):
         data = dict(profile={"上轮反馈": "核对个人分工"}, resume="", question="怎么核实？",
                     brief=dict(skill="questions", rules=[], knowledge=[]))
-        with patch("scripts.interview_audio.CHAT_ENABLED", False), patch(
-                "scripts.interview_audio.complete_chat",
+        with patch("recruitment.interview_audio.CHAT_ENABLED", False), patch(
+                "recruitment.interview_audio.complete_chat",
                 return_value=json.dumps(dict(message="哪些工作是你独立完成的？", evidence=[]))) as complete:
             with self.assertRaises(ValueError):
                 chat_answer(data)
@@ -96,10 +96,10 @@ class RuntimeTests(unittest.TestCase):
         for invalid in (dict(item, axis=1), dict(item, n=0), dict(item, n=True)):
             bad = json.dumps(dict(message="", evidence=[invalid]))
             good = json.dumps(dict(message="", evidence=[dict(item, start=456, quote="编造")]))
-            with patch("scripts.interview_audio.complete_chat", side_effect=[bad, good]) as model:
+            with patch("recruitment.interview_audio.complete_chat", side_effect=[bad, good]) as model:
                 self.assertEqual(json.loads(review_interview(task)), [item])
                 self.assertEqual(model.call_count, 2)
-            with patch("scripts.interview_audio.complete_chat", return_value=bad), self.assertRaises(InvalidEdit):
+            with patch("recruitment.interview_audio.complete_chat", return_value=bad), self.assertRaises(InvalidEdit):
                 review_interview(task)
 
     def test_no_network_retry(self):

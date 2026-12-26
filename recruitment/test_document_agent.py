@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from scripts.document_agent import InvalidEdit, edit_document
+from recruitment.document_agent import InvalidEdit, edit_document
 
 
 class DocumentAgentTests(unittest.TestCase):

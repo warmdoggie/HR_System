@@ -1,4 +1,4 @@
-"""Local prototype. Run with python scripts/interview_audio.py [--open].
+"""Local prototype. Run with python recruitment/interview_audio.py [--open].
 
 Optional interview chat: set HR_CHAT_URL to the full chat/completions endpoint,
 HR_CHAT_MODEL to the model ID and, if required, HR_CHAT_API_KEY before startup.
@@ -40,7 +40,7 @@ else:
     from document_agent import edit_document, InvalidEdit
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "docs/流程评审/统一招聘跟踪原型.html"
+PAGE = Path(__file__).with_name("index.html")
 OFFER_TEMPLATE = ROOT / ".local/offer/通用岗--入职邀请函.pptx"
 WORK = ROOT / ".local/meeting38"
 MODELS = Path.home() / ".cache/rea-video/models"
@@ -48,7 +48,7 @@ sys.path.insert(0, str(WORK / "deps"))
 import numpy as np
 import sherpa_onnx as so
 
-ADDRESS = ("127.0.0.1", 8766)
+ADDRESS = ("127.0.0.1", 8767)
 HOST = "%s:%d" % ADDRESS
 ORIGIN = "http://" + HOST
 BUSY = threading.Lock()

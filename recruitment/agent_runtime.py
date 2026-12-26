@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-SKILLS = Path(__file__).with_name("recruitment_skills")
+SKILLS = Path(__file__).with_name("skills")
 MAX_CALLS = 4
 
 
