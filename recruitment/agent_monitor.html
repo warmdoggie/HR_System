@@ -6,7 +6,9 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:radial-gradient(ellipse at top right,#fff1d2,transparent 54%),linear-gradient(145deg,#eff0fa,#e5f2ef);background-attachment:fixed;color:#1d302e;font:14px/1.65 system-ui,"Microsoft YaHei",sans-serif}
-main{max-width:1140px;margin:auto;padding:40px 24px 80px}
+main{max-width:1140px;margin:auto;padding:20px 24px 80px}
+#back{position:sticky;top:12px;z-index:1;display:flex;align-items:center;gap:6px;width:fit-content;margin-bottom:14px;padding:7px 14px;border-radius:24px;background:#fff;box-shadow:0 2px 12px #36474f12;text-decoration:none;color:inherit}
+#back:hover{background:#e0f4ec;color:#00695a}
 h1,h2,p{margin:0}h1{font-size:28px;letter-spacing:-1px}h2{font-size:17px}
 button{border:0;border-radius:24px;padding:10px 18px;background:#fff;color:inherit;cursor:pointer;font:inherit}
 button.primary{background:#172521;color:white}button:disabled{opacity:.45}
@@ -16,7 +18,7 @@ section{background:#ffffffdb;border:1px solid white;border-radius:20px;padding:2
 details{border-top:1px solid #e6eeea;margin-top:10px;padding-top:10px}
 summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 summary:hover,details[open]>summary{color:#00695a}
-details:target{scroll-margin-top:20px;background:#e8f7f1;border-radius:12px;padding:14px}
+details:target{scroll-margin-top:64px;background:#e8f7f1;border-radius:12px;padding:14px}
 .grid{display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr .8fr .8fr;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
 .titles{font-size:12px;color:#5b716c;margin-top:22px}
 .steps{padding:12px 16px;margin:10px 0;background:#f4f7f6;border-radius:12px;overflow-wrap:anywhere}
@@ -27,6 +29,7 @@ details:target{scroll-margin-top:20px;background:#e8f7f1;border-radius:12px;padd
 @media(max-width:760px){main{padding:24px 12px}section{padding:16px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.titles{display:none}.meta{font-size:13px}}
 </style>
 <main>
+<a id="back" href="/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>返回招聘工作台</a>
 <header><div><h1>AI 运行记录</h1><p class="note">仅本机 · 最近 500 个任务 · 不记录对话、简历或录音正文</p></div>
 <div class="actions"><button id="reload">刷新</button><button id="run" class="primary">运行离线评估</button></div></header>
 <p id="msg" role="status"></p>
@@ -106,6 +109,17 @@ async function load(check=false){
   focusHash()
  }catch{$('msg').textContent='读取失败，请确认本机工作台服务正在运行。'}
  finally{$('run').disabled=$('reload').disabled=false}
+}
+$('back').onclick=event=>{
+ if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||!document.referrer||!('BroadcastChannel' in window))return
+ const from=new URL(document.referrer)
+ if(from.origin!==location.origin||from.pathname!=='/')return
+ // 工作台仍在时关闭记录页，保留原标签中的对话与草稿。
+ event.preventDefault()
+ const channel=new BroadcastChannel('recruitment-workbench')
+ channel.onmessage=e=>{if(e.data==='open')window.close()}
+ channel.postMessage('ping')
+ setTimeout(()=>{channel.close();location.replace('/')},350)
 }
 $('run').onclick=()=>load(true)
 $('reload').onclick=()=>load()

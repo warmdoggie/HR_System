@@ -771,17 +771,56 @@
 #hc-recruit .library:has(.doc-helper) .kb-directory{display:none}
 #hc-recruit .library:has(.doc-helper) .kb-body{border-left:0;border-radius:16px}
 #hc-recruit .job-doc:has(.doc-helper){max-width:1480px;padding-inline:clamp(16px,2.4cqw,36px)}
-#hc-recruit .doc-layout:has(.doc-helper){grid-template-columns:minmax(0,1fr) clamp(380px,44cqw,600px);gap:clamp(18px,2.4cqw,36px)}
+@media(prefers-reduced-motion:no-preference){
+ #hc-recruit .kb-directory{view-transition-name:kb-directory}
+ #hc-recruit .job-doc .doc-title{view-transition-name:kb-heading}
+ #hc-recruit .job-doc .doc-title>.join{view-transition-name:kb-actions}
+ #hc-recruit .doc-layout>.doc-nav,#hc-recruit .doc-helper{view-transition-name:kb-helper}
+ #hc-recruit .doc-layout>:last-child{view-transition-name:kb-text}
+ #hc-recruit .doc-divider{view-transition-name:kb-divider}
+ ::view-transition-group(kb-text),::view-transition-group(kb-heading),::view-transition-group(kb-actions),::view-transition-group(kb-helper){
+  animation-duration:760ms;animation-timing-function:cubic-bezier(.4,.02,.24,1)
+ }
+ ::view-transition-image-pair(kb-text),::view-transition-image-pair(kb-heading),::view-transition-image-pair(kb-helper){overflow:clip}
+ ::view-transition-image-pair(kb-helper){border-radius:18px}
+ ::view-transition-old(kb-text),::view-transition-new(kb-text),::view-transition-old(kb-heading),::view-transition-new(kb-heading),::view-transition-old(kb-helper),::view-transition-new(kb-helper){object-fit:none;object-position:left top;height:100%}
+ ::view-transition-old(kb-directory){animation:kb-leave 300ms ease-in-out both}
+ ::view-transition-old(kb-helper){animation:kb-fade 150ms ease-in reverse both}
+ ::view-transition-new(kb-helper){animation:kb-fade 260ms 150ms ease-out both}
+ ::view-transition-new(kb-divider){animation:kb-fade 200ms 560ms ease-out both}
+ ::view-transition-old(kb-divider){animation:kb-fade 140ms ease-in reverse both}
+ :root:not(:has(#hc-recruit .doc-helper))::view-transition-old(kb-helper){animation:kb-fade 260ms 200ms ease-in reverse both}
+ :root:not(:has(#hc-recruit .doc-helper))::view-transition-new(kb-helper){animation:kb-fade 220ms 460ms ease-out both}
+ ::view-transition-new(kb-directory){animation:kb-leave 300ms 460ms ease-in-out reverse both}
+}
+@keyframes kb-leave{to{opacity:0;transform:translateX(-32px);clip-path:inset(0 100% 0 0)}from{clip-path:inset(0)}}
+@keyframes kb-fade{from{opacity:0}to{opacity:1}}
+#hc-recruit .doc-layout:has(.doc-helper){
+ --pane-min:370px;--divider:clamp(24px,2.4cqw,36px);--pane-height:min(100dvh - 36px,1040px,max(480px,100dvh - var(--pane-top,18px) - 18px));
+ grid-template-columns:calc(var(--pane-min) + (100% - var(--divider) - 2 * var(--pane-min)) * var(--split)) var(--divider) minmax(0,1fr);gap:0
+}
+#hc-recruit .doc-divider{grid-column:2;grid-row:1;position:sticky;top:18px;height:var(--pane-height);display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none}
+#hc-recruit .doc-divider::before,#hc-recruit .doc-divider::after{content:"";grid-area:1/1;border-radius:8px;background:#dce6e4;width:1px;height:100%}
+#hc-recruit .doc-divider::after{width:4px;height:44px;background:#9cb8b1}
+#hc-recruit .doc-divider:is(:hover,:active,:focus-visible)::before{background:#9bc8be}
+#hc-recruit .doc-divider:is(:hover,:active,:focus-visible)::after{background:#247967}
+#hc-recruit .doc-layout:has(.doc-divider:active){user-select:none;overflow-anchor:none}
 #hc-recruit .doc-helper+.doc-nav{display:none}
-#hc-recruit .doc-helper{grid-column:2;grid-row:1;position:sticky;top:18px;background:linear-gradient(145deg,#edecf9 0%,#f2f4fa 44%,#e3f3ee 100%);border:1px solid #ffffffcf;border-radius:20px;padding:clamp(14px,1.7cqw,24px);display:flex;flex-direction:column;height:min(84dvh,940px);font-size:15px;line-height:1.65;min-width:0}
+#hc-recruit .doc-helper{grid-column:3;grid-row:1;position:sticky;top:18px;background:linear-gradient(145deg,#edecf9 0%,#f2f4fa 44%,#e3f3ee 100%);border:1px solid #ffffffcf;border-radius:20px;padding:clamp(14px,1.7cqw,24px);display:flex;flex-direction:column;height:var(--pane-height);font-size:15px;line-height:1.65;min-width:0;width:100%;max-width:none;max-height:none;margin:0;color:inherit}
+#hc-recruit .doc-helper:modal{position:fixed;inset:0;margin:auto;width:min(1040px,100vw - 32px);height:calc(100dvh - 32px);font-size:16px;padding:clamp(14px,3vw,32px);box-shadow:0 20px 80px #1f35462e}
+#hc-recruit .doc-helper::backdrop{background:#182a3845;backdrop-filter:blur(4px)}
+html:has(#hc-recruit .doc-helper:modal){overflow:hidden}
+#hc-recruit .doc-helper>.pair{gap:6px}
+#hc-recruit .doc-helper>.pair .join{gap:4px}
 #hc-recruit .doc-helper b{font-size:17px}
 #hc-recruit .doc-helper>small{padding:0 0 12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
-#hc-recruit .doc-helper .helper-close{width:30px;height:30px;border-radius:8px}
-#hc-recruit .helper-close:hover{background:#e5ecea}
+#hc-recruit .doc-helper :is(.helper-close,.helper-size){width:30px;height:30px;border-radius:8px}
+#hc-recruit :is(.helper-close,.helper-size):hover{background:#e5ecea}
+#hc-recruit .helper-size svg{width:17px;height:17px}
 #hc-recruit .doc-helper .helper-gear:not([hidden]){display:inline-flex;align-items:center;gap:6px;color:#44565a;padding:5px 10px;font-size:13px;line-height:20px;border-radius:9px}
 #hc-recruit .helper-gear svg{width:16px;height:16px}
 #hc-recruit .helper-gear:hover,#hc-recruit .helper-gear[aria-expanded=true]{color:#146350;background:#ffffffd9}
-#hc-recruit .helper-options{flex:none;max-height:52%;overflow:auto;scrollbar-width:thin;background:#ffffffc9;border:1px solid #ffffffea;border-radius:14px;padding:14px 16px;margin-bottom:12px;font-size:14px;line-height:1.55}
+#hc-recruit .helper-options{flex:none;max-height:38%;overflow:auto;scrollbar-width:thin;background:#ffffffc9;border:1px solid #ffffffea;border-radius:14px;padding:14px 16px;margin-bottom:12px;font-size:14px;line-height:1.55}
 #hc-recruit .helper-options label{display:block;font-weight:550}
 #hc-recruit .helper-options small{font-size:12px;font-weight:400;line-height:1.5;color:#5b696e}
 #hc-recruit .helper-options .helper-scope{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}
@@ -854,6 +893,7 @@
  #hc-recruit .doc-layout .outline-toggle[aria-expanded=false]{width:auto;gap:8px;order:-1}
 }
 @container (max-width:840px){
+ #hc-recruit .doc-divider{display:none}
  #hc-recruit .doc-helper{position:static;margin-bottom:24px;scroll-margin-top:12px;height:min(82dvh,820px)}
 }
 @container (min-width:841px) and (max-width:1010px){
@@ -1458,6 +1498,10 @@
 <script>
 (()=>{
 const root=document.getElementById('hc-recruit')
+if(root.dataset.traces&&'BroadcastChannel' in window){
+ const channel=new BroadcastChannel('recruitment-workbench')
+ channel.onmessage=e=>{if(e.data==='ping')channel.postMessage('open')}
+}
 const baseJobs=[
  ['电商美工','电商运营组','R-12',1,26,'能独立完成详情页设计及改稿交付。初试核实作品分工，复试核对源文件与改稿过程。',[[11,'启动招聘'],[18,'完成首轮复试'],[22,'确认录用意向']]],
  ['直播运营','内容运营组','R-15',2,30,'能独立排期、跟播并根据场次数据复盘。面试核实实际负责的场次及调整依据。',[[7,'启动招聘'],[21,'确认第二位候选人的复试安排']]],
@@ -5213,15 +5257,29 @@ function undoDocument(j){
  delete docUndo[id]
  saveDocument(j<0?'rules':'profile','已撤销上次文档修改')
 }
+const defaultDocSplit=.54
+let docSplit=defaultDocSplit
+function fitDocumentHelper(){
+ const layout=root.querySelector('.doc-helper')?.parentElement
+ if(layout)layout.style.setProperty('--pane-top',Math.max(18,layout.getBoundingClientRect().top)+'px')
+}
+window.addEventListener('resize',fitDocumentHelper)
+function transitionDocument(updateLayout){
+ if(document.startViewTransition&&matchMedia('(prefers-reduced-motion: no-preference)').matches)
+  document.startViewTransition(updateLayout)
+ else updateLayout()
+}
 function openDocumentAssistant(trigger){
  const layout=trigger.closest('.doc-layout'),j=kbJob
  const connected=location.origin===audioHost&&['enabled','document'].includes(root.dataset.chat)
  const status=connected?esc(root.dataset.model||'AI')+' · 当前文档':'本地指令 · 未接入模型'
  const title=j<0?'公司通用规则':roleTitle(j)
- const panel=document.createElement('aside')
+ const panel=document.createElement('dialog')
+ panel.open=true
  panel.className='doc-helper'
  panel.setAttribute('aria-label','文档助手')
  panel.innerHTML=`<div class="pair"><b>文档助手</b> <div class="join"><button type="button" class="helper-gear" aria-label="助手设置" aria-expanded="false" aria-controls="assistant-settings" ${connected?'':'hidden'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>设置</button>
+ <button type="button" class="helper-size" aria-label="放大文档助手" title="放大文档助手"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></button>
  <button class="helper-close" aria-label="关闭文档助手">${icon('cross')}</button></div></div>
  <small>${esc(title)}</small>
  <div class="helper-options" id="assistant-settings" hidden>
@@ -5241,7 +5299,14 @@ function openDocumentAssistant(trigger){
   <span class="paste-status fine" role="status"></span>
   <textarea aria-label="修改要求" rows="3" maxlength="1500" placeholder="${connected?'说说你想怎么改，也可以粘贴截图…':'直接说说你想怎么改…'}"></textarea>
  <div class="pair"><small>${status}</small><button class="helper-send" aria-label="发送修改要求">${icon('send')}</button></div></div>`
- layout.prepend(panel)
+ const divider=document.createElement('div')
+ divider.className='doc-divider'
+ divider.tabIndex=0
+ divider.setAttribute('role','separator')
+ divider.setAttribute('aria-orientation','vertical')
+ divider.setAttribute('aria-label','调整文档和助手宽度')
+ divider.title='左右拖动调整宽度，双击还原'
+ layout.prepend(divider,panel)
  const get=s=>panel.querySelector(s),input=get('.helper-compose textarea'),send=get('.helper-send')
  const pref=get('.helper-options textarea'),searchAll=get('.helper-options input')
  const gear=get('.helper-gear'),options=get('.helper-options')
@@ -5261,6 +5326,49 @@ function openDocumentAssistant(trigger){
  }
  searchAll.onchange=()=>{if(!searchAll.checked)recent.length=0;get('.helper-compose small').textContent=(root.dataset.model||'AI')+(searchAll.checked?' · 跨岗位检索':' · 当前文档')}
  const log=get('.helper-log'),review=get('.helper-review'),scroll=get('.helper-scroll')
+ const size=get('.helper-size'),arrows=size.querySelector('path'),expandPath=arrows.getAttribute('d')
+ let readingProgress=0
+ function keepReadingPosition(change){
+  const range=scroll.scrollHeight-scroll.clientHeight
+  if(range)readingProgress=scroll.scrollTop/range
+  change()
+  scroll.scrollTop=readingProgress*(scroll.scrollHeight-scroll.clientHeight)
+ }
+ function setSplit(value){
+  docSplit=Math.max(0,Math.min(1,value))
+  layout.style.setProperty('--split',docSplit)
+  divider.setAttribute('aria-valuenow',Math.round(docSplit*100))
+ }
+ setSplit(docSplit)
+ divider.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary)return
+  const start=e.clientX,initial=docSplit
+  const travel=layout.clientWidth-divider.offsetWidth-2*parseFloat(getComputedStyle(layout).getPropertyValue('--pane-min'))
+  if(travel<=0)return
+  divider.setPointerCapture(e.pointerId)
+  divider.onpointermove=move=>{
+   if(move.pointerId===e.pointerId)keepReadingPosition(()=>setSplit(initial+(move.clientX-start)/travel))
+  }
+ }
+ divider.onlostpointercapture=()=>{divider.onpointermove=null}
+ divider.ondblclick=()=>keepReadingPosition(()=>setSplit(defaultDocSplit))
+ divider.onkeydown=e=>{
+  const value={ArrowLeft:docSplit-.05,ArrowRight:docSplit+.05,Home:0,End:1}[e.key]
+  if(value===undefined)return
+  e.preventDefault()
+  keepReadingPosition(()=>setSplit(value))
+ }
+ function resizeHelper(expand){
+  panel.close()
+  if(expand)panel.showModal()
+  else panel.open=true
+  size.title=expand?'还原文档助手':'放大文档助手'
+  size.setAttribute('aria-label',size.title)
+  arrows.setAttribute('d',expand?'M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7':expandPath)
+  size.focus({preventScroll:true})
+ }
+ size.onclick=()=>keepReadingPosition(()=>resizeHelper(!panel.matches(':modal')))
+ panel.oncancel=e=>{e.preventDefault();keepReadingPosition(()=>resizeHelper(false))}
  const thinking=get('.helper-thinking'),elapsed=get('.helper-thinking time')
  const recent=[]
  const tray=get('.helper-compose .helper-images'),hint=get('.paste-status')
@@ -5383,11 +5491,14 @@ function openDocumentAssistant(trigger){
   log.append(p)
   scroll.scrollTop=user?scroll.scrollHeight:Math.max(0,p.offsetTop-48)
  }
- get('.helper-close').onclick=()=>{
+ panel.closeAssistant=animate=>{
   if(!review.hidden&&!confirm('放弃尚未写入的草稿？'))return
   controller?.abort()
-  panel.remove();trigger.focus()
+  const close=()=>{divider.remove();panel.remove();trigger.focus({preventScroll:true})}
+  if(animate)transitionDocument(close)
+  else close()
  }
+ get('.helper-close').onclick=()=>panel.closeAssistant(true)
  get('.helper-discard').onclick=()=>{
   reloadDraft()
   line('已放弃草稿，文档未修改。')
@@ -5563,6 +5674,7 @@ function openDocumentAssistant(trigger){
  async function ask(){
   const images=attachments.slice(),text=input.value.trim()
   if((!text&&!images.length)||send.disabled)return
+  showSettings(false)
   const instruction=text||'请根据图片整理与当前文档相关的修改草稿。修改意图不明确时请先向我确认。'
   input.value='';hint.textContent='';line(text,true,images)
   if(!images.length&&/^(你好呀?|您好|嗨|哈喽|早上好|下午好|晚上好|hello|hi)[！!。,.，~～？?\s]*$/i.test(instruction)){
@@ -5628,8 +5740,9 @@ function openDocumentAssistant(trigger){
  input.onkeydown=e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitRequest()}
  }
+ fitDocumentHelper()
  input.focus({preventScroll:true})
- if(panel.getBoundingClientRect().bottom>innerHeight)panel.scrollIntoView({block:'center'})
+ if(panel.getBoundingClientRect().bottom>innerHeight)panel.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
 }
 function companyDocument(){
  return `<article class="job-doc">
@@ -5694,6 +5807,7 @@ function markOutline(button){
  button.setAttribute('aria-current','location')
 }
 window.addEventListener('scroll',()=>{
+ fitDocumentHelper()
  const links=root.querySelector('#doc-links')
  if(!links)return
  const active=links.querySelector('[aria-current]')
@@ -6080,14 +6194,14 @@ root.addEventListener('click',e=>{
   return
  }
  if(!b.closest('.doc-editor')&&!closeDocEditor(true))return
- if(cmd==='doc-assist'){openDocumentAssistant(b);return}
+ if(cmd==='doc-assist'){transitionDocument(()=>openDocumentAssistant(b));return}
  const helper=root.querySelector('.doc-helper')
  if(helper&&cmd==='undo-document'&&helper.querySelector('.helper-review').hidden){
   if(!helper.querySelector('.helper-send').disabled)editExclusively(kbJob,b,()=>undoDocument(kbJob))
   return
  }
  if(helper&&!b.closest('.doc-helper')){
-  helper.querySelector('.helper-close').click()
+  helper.closeAssistant(false)
   if(helper.isConnected)return
  }
  if(cmd==='undo-document'){editExclusively(kbJob,b,()=>undoDocument(kbJob));return}
